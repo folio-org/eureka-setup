@@ -146,7 +146,7 @@ func (run *Run) UndeployChildApplication() error {
 			return err
 		}
 
-		return run.AttachCapabilitySets(consortiumName, tenantType, 0*time.Second, false)
+		return run.AttachCapabilitySets(consortiumName, tenantType, 0*time.Second)
 	})
 }
 

@@ -449,53 +449,6 @@ func TestKafkaBrokerAPIFailed(t *testing.T) {
 	})
 }
 
-func TestConsumerGroupRebalanceTimeout(t *testing.T) {
-	t.Run("TestConsumerGroupRebalanceTimeout_Success", func(t *testing.T) {
-		// Arrange
-		consumerGroup := "test-group"
-		baseErr := errors.New("max retries exceeded")
-
-		// Act
-		result := apperrors.ConsumerGroupRebalanceTimeout(consumerGroup, baseErr)
-
-		// Assert
-		assert.Error(t, result)
-		assert.Contains(t, result.Error(), "consumer group test-group rebalance exceeded")
-		assert.True(t, errors.Is(result, apperrors.ErrTimeout))
-		assert.True(t, errors.Is(result, baseErr))
-	})
-}
-
-func TestConsumerGroupPollTimeout(t *testing.T) {
-	t.Run("TestConsumerGroupPollTimeout_Success", func(t *testing.T) {
-		// Arrange
-		consumerGroup := "test-group"
-		maxRetries := 10
-
-		// Act
-		result := apperrors.ConsumerGroupPollTimeout(consumerGroup, maxRetries)
-
-		// Assert
-		assert.Error(t, result)
-		assert.Contains(t, result.Error(), "consumer group test-group polling exceeded maximum retries (10)")
-		assert.True(t, errors.Is(result, apperrors.ErrTimeout))
-	})
-}
-
-func TestContainerCommandFailed(t *testing.T) {
-	t.Run("TestContainerCommandFailed_Success", func(t *testing.T) {
-		// Arrange
-		stderr := "permission denied"
-
-		// Act
-		result := apperrors.ContainerCommandFailed(stderr)
-
-		// Assert
-		assert.Error(t, result)
-		assert.Contains(t, result.Error(), "failed to execute container command, stderr: permission denied")
-	})
-}
-
 // ==================== Keycloak Errors Tests ====================
 
 func TestAccessTokenNotFound(t *testing.T) {

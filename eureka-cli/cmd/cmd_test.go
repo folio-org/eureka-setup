@@ -3,9 +3,7 @@ package cmd
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -242,11 +240,6 @@ func (m *MockKeycloakSvc) GetCapabilitySetsByName(headers map[string]string, cap
 func (m *MockKeycloakSvc) HasCapabilitySets(tenantName string) (bool, error) {
 	args := m.Called(tenantName)
 	return args.Bool(0), args.Error(1)
-}
-
-func (m *MockKeycloakSvc) CountCapabilitySets(tenantName string) (int, error) {
-	args := m.Called(tenantName)
-	return args.Int(0), args.Error(1)
 }
 
 func (m *MockKeycloakSvc) AttachCapabilitySets(tenantName string) error {
@@ -608,11 +601,6 @@ type MockKafkaSvc struct {
 
 func (m *MockKafkaSvc) CheckBrokerReadiness() error {
 	args := m.Called()
-	return args.Error(0)
-}
-
-func (m *MockKafkaSvc) PollConsumerGroup(tenantName string) error {
-	args := m.Called(tenantName)
 	return args.Error(0)
 }
 
@@ -1718,282 +1706,69 @@ func TestListModuleVersions_WithModuleName(t *testing.T) {
 
 // ==================== AttachCapabilitySets Tests ====================
 
-func TestAttachCapabilitySets_Success(t *testing.T) {
-	// Arrange
-	run, mockManagement, mockKeycloak, _, mockDocker, mockModule := newTestRun(action.AttachCapabilitySets)
-	mockKafkaSvc := &MockKafkaSvc{}
-	run.Config.KafkaSvc = mockKafkaSvc
-
-	homeDir := testhelpers.SetTempConfigDir(t)
-	filePath := filepath.Join(homeDir, fmt.Sprintf(constant.CapabilitySetsFilePattern, "test-tenant"))
-
-	mockDocker.On("Create").Return(nil, nil)
-	mockModule.On("GetVaultRootToken", mock.Anything).Return("", nil)
-	mockKeycloak.On("GetMasterAccessToken", mock.AnythingOfType("constant.KeycloakGrantType")).Return("", nil)
-	mockManagement.On("GetTenants", mock.Anything, mock.Anything).
-		Return([]any{map[string]any{"name": "test-tenant", "description": "nop-default"}}, nil)
-	mockKeycloak.On("UpdateRealmAccessTokenSettings", mock.Anything, mock.Anything).Return(nil)
-	mockKeycloak.On("GetAccessToken", mock.Anything).Return("", nil)
-	mockKafkaSvc.On("PollConsumerGroup", mock.Anything).Return(nil)
-	mockKeycloak.On("AttachCapabilitySetsToRoles", "test-tenant").Return(nil)
-	mockKeycloak.On("CountCapabilitySets", "test-tenant").Return(530, nil)
-
-	// Act
-	err := run.AttachCapabilitySets(constant.NoneConsortium, constant.Default, 0, false)
-
-	// Assert
-	assert.NoError(t, err)
-	mockKeycloak.AssertExpectations(t)
-	mockKafkaSvc.AssertExpectations(t)
-
-	var written capabilitySetsRecord
-	data, readErr := os.ReadFile(filePath)
-	if assert.NoError(t, readErr, "capability sets file should have been written") {
-		assert.NoError(t, json.Unmarshal(data, &written))
-		assert.Equal(t, "test-tenant", written.Tenant)
-		assert.Equal(t, 530, written.Total)
+func TestAttachCapabilitySets(t *testing.T) {
+	tests := []struct {
+		name           string
+		masterTokenErr error
+		updateRealmErr error
+		attachErr      error
+		wantErr        error
+		wantAttach     bool
+	}{
+		{
+			name:       "attaches without a broker check or a state file",
+			wantAttach: true,
+		},
+		{
+			name:           "master token error",
+			masterTokenErr: assert.AnError,
+			wantErr:        assert.AnError,
+		},
+		{
+			name:           "realm settings error",
+			updateRealmErr: assert.AnError,
+			wantErr:        assert.AnError,
+		},
+		{
+			name:       "attach error",
+			attachErr:  assert.AnError,
+			wantErr:    assert.AnError,
+			wantAttach: true,
+		},
 	}
-}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			homeDir := testhelpers.SetTempConfigDir(t)
+			run, mockManagement, mockKeycloak, _, mockDocker, mockModule := newTestRun(action.AttachCapabilitySets)
+			mockKafkaSvc := &MockKafkaSvc{}
+			run.Config.KafkaSvc = mockKafkaSvc
 
-func TestAttachCapabilitySets_FilePersisted_SkipsPoll(t *testing.T) {
-	// Arrange — pre-create persistence file; live count matches → skip poll
-	homeDir := testhelpers.SetTempConfigDir(t)
-	fileName := fmt.Sprintf(constant.CapabilitySetsFilePattern, "test-tenant")
-	filePath := filepath.Join(homeDir, fileName)
-	testhelpers.CreateFileInDir(t, homeDir, fileName, `{"tenant":"test-tenant","total":530}`)
+			mockDocker.On("Create").Return(nil, nil)
+			mockModule.On("GetVaultRootToken", mock.Anything).Return("", nil)
+			mockKeycloak.On("GetMasterAccessToken", mock.AnythingOfType("constant.KeycloakGrantType")).Return("", tt.masterTokenErr)
+			mockManagement.On("GetTenants", mock.Anything, mock.Anything).
+				Return([]any{map[string]any{"name": "test-tenant", "description": "nop-default"}}, nil)
+			mockKeycloak.On("UpdateRealmAccessTokenSettings", mock.Anything, mock.Anything).Return(tt.updateRealmErr)
+			mockKeycloak.On("GetAccessToken", mock.Anything).Return("", nil)
+			mockKeycloak.On("AttachCapabilitySetsToRoles", "test-tenant").Return(tt.attachErr)
 
-	run, mockManagement, mockKeycloak, _, mockDocker, mockModule := newTestRun(action.AttachCapabilitySets)
-	mockKafkaSvc := &MockKafkaSvc{}
-	run.Config.KafkaSvc = mockKafkaSvc
+			// Act
+			err := run.AttachCapabilitySets(constant.NoneConsortium, constant.Default, 0)
 
-	mockDocker.On("Create").Return(nil, nil)
-	mockModule.On("GetVaultRootToken", mock.Anything).Return("", nil)
-	mockKeycloak.On("GetMasterAccessToken", mock.AnythingOfType("constant.KeycloakGrantType")).Return("", nil)
-	mockManagement.On("GetTenants", mock.Anything, mock.Anything).
-		Return([]any{map[string]any{"name": "test-tenant", "description": "nop-default"}}, nil)
-	mockKeycloak.On("UpdateRealmAccessTokenSettings", mock.Anything, mock.Anything).Return(nil)
-	mockKeycloak.On("GetAccessToken", mock.Anything).Return("", nil)
-	mockKeycloak.On("AttachCapabilitySetsToRoles", "test-tenant").Return(nil)
-	mockKeycloak.On("CountCapabilitySets", "test-tenant").Return(530, nil)
-
-	// Act
-	err := run.AttachCapabilitySets(constant.NoneConsortium, constant.Default, 0, false)
-
-	// Assert
-	assert.NoError(t, err)
-	mockKeycloak.AssertExpectations(t)
-	mockKafkaSvc.AssertNotCalled(t, "PollConsumerGroup", mock.Anything)
-
-	var written capabilitySetsRecord
-	data, readErr := os.ReadFile(filePath)
-	if assert.NoError(t, readErr, "capability sets file should still exist after re-attach") {
-		assert.NoError(t, json.Unmarshal(data, &written))
-		assert.Equal(t, "test-tenant", written.Tenant)
-		assert.Equal(t, 530, written.Total)
+			// Assert
+			assert.Equal(t, tt.wantErr, err)
+			if tt.wantAttach {
+				mockKeycloak.AssertCalled(t, "AttachCapabilitySetsToRoles", "test-tenant")
+			} else {
+				mockKeycloak.AssertNotCalled(t, "AttachCapabilitySetsToRoles", mock.Anything)
+			}
+			mockKafkaSvc.AssertNotCalled(t, "CheckBrokerReadiness")
+			entries, readErr := os.ReadDir(homeDir)
+			assert.NoError(t, readErr)
+			assert.Empty(t, entries)
+		})
 	}
-}
-
-func TestAttachCapabilitySets_GetMasterTokenError(t *testing.T) {
-	// Arrange
-	run, _, mockKeycloak, _, _, _ := newTestRun(action.AttachCapabilitySets)
-
-	expectedError := assert.AnError
-	mockKeycloak.On("GetMasterAccessToken", mock.AnythingOfType("constant.KeycloakGrantType")).Return("", expectedError)
-
-	// Act
-	err := run.AttachCapabilitySets(constant.NoneConsortium, constant.Default, 0, false)
-
-	// Assert
-	assert.Error(t, err)
-	assert.Equal(t, expectedError, err)
-	mockKeycloak.AssertExpectations(t)
-}
-
-func TestAttachCapabilitySets_UpdateRealmError(t *testing.T) {
-	// Arrange
-	run, mockManagement, mockKeycloak, _, mockDocker, mockModule := newTestRun(action.AttachCapabilitySets)
-
-	expectedError := assert.AnError
-	mockDocker.On("Create").Return(nil, nil)
-	mockModule.On("GetVaultRootToken", mock.Anything).Return("", nil)
-	mockKeycloak.On("GetMasterAccessToken", mock.AnythingOfType("constant.KeycloakGrantType")).Return("", nil)
-	mockManagement.On("GetTenants", mock.Anything, mock.Anything).
-		Return([]any{map[string]any{"name": "test-tenant", "description": "nop-default"}}, nil)
-	mockKeycloak.On("GetAccessToken", mock.Anything).Return("", nil)
-	mockKeycloak.On("UpdateRealmAccessTokenSettings", mock.Anything, mock.Anything).Return(expectedError)
-
-	// Act
-	err := run.AttachCapabilitySets(constant.NoneConsortium, constant.Default, 0, false)
-
-	// Assert
-	assert.Error(t, err)
-	assert.Equal(t, expectedError, err)
-	mockKeycloak.AssertExpectations(t)
-}
-
-func TestAttachCapabilitySets_AttachError(t *testing.T) {
-	testhelpers.SetTempHome(t)
-
-	// Arrange
-	run, mockManagement, mockKeycloak, _, mockDocker, mockModule := newTestRun(action.AttachCapabilitySets)
-	mockKafkaSvc := &MockKafkaSvc{}
-	run.Config.KafkaSvc = mockKafkaSvc
-
-	expectedError := assert.AnError
-	mockDocker.On("Create").Return(nil, nil)
-	mockModule.On("GetVaultRootToken", mock.Anything).Return("", nil)
-	mockKeycloak.On("GetMasterAccessToken", mock.AnythingOfType("constant.KeycloakGrantType")).Return("", nil)
-	mockManagement.On("GetTenants", mock.Anything, mock.Anything).
-		Return([]any{map[string]any{"name": "test-tenant", "description": "nop-default"}}, nil)
-	mockKeycloak.On("UpdateRealmAccessTokenSettings", mock.Anything, mock.Anything).Return(nil)
-	mockKeycloak.On("GetAccessToken", mock.Anything).Return("", nil)
-	mockKafkaSvc.On("PollConsumerGroup", mock.Anything).Return(nil)
-	mockKeycloak.On("AttachCapabilitySetsToRoles", "test-tenant").Return(expectedError)
-
-	// Act
-	err := run.AttachCapabilitySets(constant.NoneConsortium, constant.Default, 0, false)
-
-	// Assert
-	assert.Error(t, err)
-	assert.Equal(t, expectedError, err)
-	mockKeycloak.AssertExpectations(t)
-	mockKeycloak.AssertNotCalled(t, "CountCapabilitySets", mock.Anything)
-}
-
-func TestAttachCapabilitySets_ForceRefresh_DeletesFile(t *testing.T) {
-	// Arrange — pre-create file; forceRefresh=true deletes it, forcing a full poll
-	homeDir := testhelpers.SetTempConfigDir(t)
-	fileName := fmt.Sprintf(constant.CapabilitySetsFilePattern, "test-tenant")
-	filePath := filepath.Join(homeDir, fileName)
-	testhelpers.CreateFileInDir(t, homeDir, fileName, `{"tenant":"test-tenant","total":200}`)
-
-	run, mockManagement, mockKeycloak, _, mockDocker, mockModule := newTestRun(action.AttachCapabilitySets)
-	mockKafkaSvc := &MockKafkaSvc{}
-	run.Config.KafkaSvc = mockKafkaSvc
-
-	mockDocker.On("Create").Return(nil, nil)
-	mockModule.On("GetVaultRootToken", mock.Anything).Return("", nil)
-	mockKeycloak.On("GetMasterAccessToken", mock.AnythingOfType("constant.KeycloakGrantType")).Return("", nil)
-	mockManagement.On("GetTenants", mock.Anything, mock.Anything).
-		Return([]any{map[string]any{"name": "test-tenant", "description": "nop-default"}}, nil)
-	mockKeycloak.On("UpdateRealmAccessTokenSettings", mock.Anything, mock.Anything).Return(nil)
-	mockKeycloak.On("GetAccessToken", mock.Anything).Return("", nil)
-	mockKafkaSvc.On("PollConsumerGroup", mock.Anything).Return(nil)
-	mockKeycloak.On("AttachCapabilitySetsToRoles", "test-tenant").Return(nil)
-	mockKeycloak.On("CountCapabilitySets", "test-tenant").Return(200, nil)
-
-	// Act
-	err := run.AttachCapabilitySets(constant.NoneConsortium, constant.Default, 0, true)
-
-	// Assert — poll must have been called since file was deleted
-	assert.NoError(t, err)
-	mockKafkaSvc.AssertExpectations(t)
-	mockKeycloak.AssertExpectations(t)
-
-	var written capabilitySetsRecord
-	data, readErr := os.ReadFile(filePath)
-	if assert.NoError(t, readErr, "capability sets file should have been re-written after force refresh") {
-		assert.NoError(t, json.Unmarshal(data, &written))
-		assert.Equal(t, 200, written.Total)
-	}
-}
-
-func TestAttachCapabilitySets_CountChanged_Polls(t *testing.T) {
-	// Arrange — persisted total doesn't match live count; poll is required
-	homeDir := testhelpers.SetTempConfigDir(t)
-	fileName := fmt.Sprintf(constant.CapabilitySetsFilePattern, "test-tenant")
-	filePath := filepath.Join(homeDir, fileName)
-	testhelpers.CreateFileInDir(t, homeDir, fileName, `{"tenant":"test-tenant","total":100}`)
-
-	run, mockManagement, mockKeycloak, _, mockDocker, mockModule := newTestRun(action.AttachCapabilitySets)
-	mockKafkaSvc := &MockKafkaSvc{}
-	run.Config.KafkaSvc = mockKafkaSvc
-
-	mockDocker.On("Create").Return(nil, nil)
-	mockModule.On("GetVaultRootToken", mock.Anything).Return("", nil)
-	mockKeycloak.On("GetMasterAccessToken", mock.AnythingOfType("constant.KeycloakGrantType")).Return("", nil)
-	mockManagement.On("GetTenants", mock.Anything, mock.Anything).
-		Return([]any{map[string]any{"name": "test-tenant", "description": "nop-default"}}, nil)
-	mockKeycloak.On("UpdateRealmAccessTokenSettings", mock.Anything, mock.Anything).Return(nil)
-	mockKeycloak.On("GetAccessToken", mock.Anything).Return("", nil)
-	mockKafkaSvc.On("PollConsumerGroup", mock.Anything).Return(nil)
-	mockKeycloak.On("AttachCapabilitySetsToRoles", "test-tenant").Return(nil)
-	// pre-check returns 200 (≠ persisted 100); post-attach also returns 200
-	mockKeycloak.On("CountCapabilitySets", "test-tenant").Return(200, nil)
-
-	// Act
-	err := run.AttachCapabilitySets(constant.NoneConsortium, constant.Default, 0, false)
-
-	// Assert — poll called; file updated to live count
-	assert.NoError(t, err)
-	mockKafkaSvc.AssertExpectations(t)
-	mockKeycloak.AssertExpectations(t)
-
-	var written capabilitySetsRecord
-	data, readErr := os.ReadFile(filePath)
-	if assert.NoError(t, readErr, "capability sets file should have been updated to new count") {
-		assert.NoError(t, json.Unmarshal(data, &written))
-		assert.Equal(t, 200, written.Total)
-	}
-}
-
-func TestAttachCapabilitySets_PreCheckCountError_Polls(t *testing.T) {
-	// Arrange — CountCapabilitySets errors during pre-check; falls through to poll
-	homeDir := testhelpers.SetTempConfigDir(t)
-	testhelpers.CreateFileInDir(t, homeDir, fmt.Sprintf(constant.CapabilitySetsFilePattern, "test-tenant"), `{"tenant":"test-tenant","total":300}`)
-
-	run, mockManagement, mockKeycloak, _, mockDocker, mockModule := newTestRun(action.AttachCapabilitySets)
-	mockKafkaSvc := &MockKafkaSvc{}
-	run.Config.KafkaSvc = mockKafkaSvc
-
-	mockDocker.On("Create").Return(nil, nil)
-	mockModule.On("GetVaultRootToken", mock.Anything).Return("", nil)
-	mockKeycloak.On("GetMasterAccessToken", mock.AnythingOfType("constant.KeycloakGrantType")).Return("", nil)
-	mockManagement.On("GetTenants", mock.Anything, mock.Anything).
-		Return([]any{map[string]any{"name": "test-tenant", "description": "nop-default"}}, nil)
-	mockKeycloak.On("UpdateRealmAccessTokenSettings", mock.Anything, mock.Anything).Return(nil)
-	mockKeycloak.On("GetAccessToken", mock.Anything).Return("", nil)
-	mockKafkaSvc.On("PollConsumerGroup", mock.Anything).Return(nil)
-	mockKeycloak.On("AttachCapabilitySetsToRoles", "test-tenant").Return(nil)
-	mockKeycloak.On("CountCapabilitySets", "test-tenant").Return(0, assert.AnError).Once()
-	mockKeycloak.On("CountCapabilitySets", "test-tenant").Return(300, nil)
-
-	// Act
-	err := run.AttachCapabilitySets(constant.NoneConsortium, constant.Default, 0, false)
-
-	// Assert — poll called despite file existing; function succeeds
-	assert.NoError(t, err)
-	mockKafkaSvc.AssertExpectations(t)
-	mockKeycloak.AssertExpectations(t)
-}
-
-func TestAttachCapabilitySets_PostAttachCountError_ReturnsNil(t *testing.T) {
-	// Arrange — CountCapabilitySets errors after attach; non-fatal, function returns nil
-	run, mockManagement, mockKeycloak, _, mockDocker, mockModule := newTestRun(action.AttachCapabilitySets)
-	mockKafkaSvc := &MockKafkaSvc{}
-	run.Config.KafkaSvc = mockKafkaSvc
-
-	homeDir := testhelpers.SetTempConfigDir(t)
-	filePath := filepath.Join(homeDir, fmt.Sprintf(constant.CapabilitySetsFilePattern, "test-tenant"))
-
-	mockDocker.On("Create").Return(nil, nil)
-	mockModule.On("GetVaultRootToken", mock.Anything).Return("", nil)
-	mockKeycloak.On("GetMasterAccessToken", mock.AnythingOfType("constant.KeycloakGrantType")).Return("", nil)
-	mockManagement.On("GetTenants", mock.Anything, mock.Anything).
-		Return([]any{map[string]any{"name": "test-tenant", "description": "nop-default"}}, nil)
-	mockKeycloak.On("UpdateRealmAccessTokenSettings", mock.Anything, mock.Anything).Return(nil)
-	mockKeycloak.On("GetAccessToken", mock.Anything).Return("", nil)
-	mockKafkaSvc.On("PollConsumerGroup", mock.Anything).Return(nil)
-	mockKeycloak.On("AttachCapabilitySetsToRoles", "test-tenant").Return(nil)
-	mockKeycloak.On("CountCapabilitySets", "test-tenant").Return(0, assert.AnError)
-
-	// Act
-	err := run.AttachCapabilitySets(constant.NoneConsortium, constant.Default, 0, false)
-
-	// Assert — count error is non-fatal; no file written
-	assert.NoError(t, err)
-	_, statErr := os.Stat(filePath)
-	assert.True(t, os.IsNotExist(statErr), "capability sets file should not have been written after count error")
 }
 
 // ==================== DetachCapabilitySets Tests ====================
