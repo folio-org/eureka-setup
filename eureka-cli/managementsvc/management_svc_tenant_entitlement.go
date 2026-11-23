@@ -48,7 +48,7 @@ func (ms *ManagementSvc) CreateTenantEntitlementForApplication(consortiumName st
 
 	tenants, err := ms.GetTenants(consortiumName, tenantType)
 	if err != nil {
-		return nil
+		return err
 	}
 
 	requestURL := ms.Action.GetRequestURL(constant.KongPort, fmt.Sprintf("/entitlements?purgeOnRollback=true&ignoreErrors=false&async=false&tenantParameters=%s", tenantParameters))
@@ -108,13 +108,13 @@ func (ms *ManagementSvc) UpgradeTenantEntitlement(consortiumName string, tenantT
 
 	tenants, err := ms.GetTenants(consortiumName, tenantType)
 	if err != nil {
-		return nil
+		return err
 	}
 
 	requestURL := ms.Action.GetRequestURL(constant.KongPort, fmt.Sprintf("/entitlements?async=false&tenantParameters=%s", tenantParameters))
 	headers, err := helpers.SecureApplicationJSONHeaders(ms.Action.KeycloakMasterAccessToken)
 	if err != nil {
-		return nil
+		return err
 	}
 
 	for _, value := range tenants {
@@ -145,7 +145,6 @@ func (ms *ManagementSvc) UpgradeTenantEntitlement(consortiumName string, tenantT
 func (ms *ManagementSvc) RemoveTenantEntitlements(consortiumName string, tenantType constant.TenantType, purgeSchemas bool) error {
 	return ms.RemoveTenantEntitlementsForApplication(consortiumName, tenantType, ms.Action.ConfigApplicationID, purgeSchemas)
 }
-
 
 func (ms *ManagementSvc) RemoveTenantEntitlementsForApplication(consortiumName string, tenantType constant.TenantType, applicationID string, purgeSchemas bool) error {
 	tenants, err := ms.GetTenants(consortiumName, tenantType)

@@ -347,11 +347,76 @@ func TestCreateTenantEntitlement_HeaderCreationError(t *testing.T) {
 	mockTenantSvc.On("GetEntitlementTenantParameters", "test-consortium").
 		Return("params", nil)
 
-	// Act - GetTenants will fail with header creation error, but the function returns nil instead of error (BUG in actual code)
+	// Act
 	err := svc.CreateTenantEntitlement("test-consortium", constant.TenantType(constant.Member))
 
-	// Assert - Current behavior returns nil even on error (this is a bug in the actual implementation)
-	assert.NoError(t, err)
+	// Assert
+	assert.ErrorIs(t, err, apperrors.ErrAccessTokenBlank)
+	mockHTTP.AssertNotCalled(t, "GetRetryReturnStruct")
+}
+
+func TestTenantEntitlement_GetTenantsError(t *testing.T) {
+	expectedError := errors.New("get tenants failed")
+	tests := []struct {
+		name string
+		call func(svc *managementsvc.ManagementSvc) error
+	}{
+		{
+			name: "create",
+			call: func(svc *managementsvc.ManagementSvc) error {
+				return svc.CreateTenantEntitlement("test-consortium", constant.Member)
+			},
+		},
+		{
+			name: "upgrade",
+			call: func(svc *managementsvc.ManagementSvc) error {
+				return svc.UpgradeTenantEntitlement("test-consortium", constant.Member, "new-app-id")
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			mockHTTP := &testhelpers.MockHTTPClient{}
+			action := testhelpers.NewMockAction()
+			action.KeycloakMasterAccessToken = "test-token"
+			mockTenantSvc := &MockTenantSvc{}
+			svc := managementsvc.New(action, mockHTTP, mockTenantSvc)
+
+			mockTenantSvc.On("GetEntitlementTenantParameters", "test-consortium").Return("params", nil)
+			mockHTTP.On("GetRetryReturnStruct",
+				mock.MatchedBy(func(url string) bool { return strings.Contains(url, "/tenants") }),
+				mock.Anything,
+				mock.Anything).
+				Return(expectedError)
+
+			// Act
+			err := tt.call(svc)
+
+			// Assert
+			assert.Equal(t, expectedError, err)
+			mockHTTP.AssertNotCalled(t, "PostReturnStruct", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			mockHTTP.AssertNotCalled(t, "PutReturnStruct", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}
+
+func TestUpgradeTenantEntitlement_HeaderCreationError(t *testing.T) {
+	// Arrange
+	mockHTTP := &testhelpers.MockHTTPClient{}
+	action := testhelpers.NewMockAction()
+	action.KeycloakMasterAccessToken = ""
+	mockTenantSvc := &MockTenantSvc{}
+	svc := managementsvc.New(action, mockHTTP, mockTenantSvc)
+
+	mockTenantSvc.On("GetEntitlementTenantParameters", "test-consortium").
+		Return("params", nil)
+
+	// Act
+	err := svc.UpgradeTenantEntitlement("test-consortium", constant.Member, "new-app-id")
+
+	// Assert
+	assert.ErrorIs(t, err, apperrors.ErrAccessTokenBlank)
 	mockHTTP.AssertNotCalled(t, "GetRetryReturnStruct")
 }
 
