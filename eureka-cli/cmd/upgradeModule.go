@@ -168,6 +168,10 @@ func (run *Run) UpgradeModule() error {
 	if !params.SkipTenantEntitlement {
 		slog.Info(run.Config.Action.Name, "text", "UPGRADING TENANT ENTITLEMENT", "from", oldAppVersion, "to", newAppVersion)
 		if err := run.Config.ManagementSvc.UpgradeTenantEntitlement(constant.NoneConsortium, constant.All, newAppID); err != nil {
+			// Removing applications would take away one a tenant is entitled to
+			if errors.IsEntitlementApplied(err) {
+				return err
+			}
 			if downstreamErr := run.cleanupApplicationsOnFailure(constant.NoneConsortium, constant.All, appName, err); downstreamErr != nil {
 				return downstreamErr
 			}

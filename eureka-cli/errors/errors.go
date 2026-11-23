@@ -118,6 +118,31 @@ func RequestFailed(statusCode int, method, url string) error {
 	}
 }
 
+// ResponseBodyError wraps a failure to read or decode the body of a successful response
+type ResponseBodyError struct {
+	Err error
+}
+
+func (e *ResponseBodyError) Error() string {
+	return fmt.Sprintf("response body cannot be read: %v", e.Err)
+}
+
+func (e *ResponseBodyError) Unwrap() error {
+	return e.Err
+}
+
+func ResponseBodyInvalid(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &ResponseBodyError{Err: err}
+}
+
+func IsResponseBodyInvalid(err error) bool {
+	var bodyErr *ResponseBodyError
+	return errors.As(err, &bodyErr)
+}
+
 // ==================== Action Errors ====================
 
 func UnsupportedPlatform(platform, address string) error {
@@ -358,6 +383,116 @@ func CentralTenantNotFound(consortiumName string) error {
 
 func TenantNotCreated(tenantName string) error {
 	return fmt.Errorf("%w: consortium tenant %s not created", ErrDeploymentFailed, tenantName)
+}
+
+// ==================== Entitlement Flow Errors ====================
+
+// EntitlementAppliedError wraps a failure that follows an accepted entitlement request
+type EntitlementAppliedError struct {
+	Err error
+}
+
+func (e *EntitlementAppliedError) Error() string {
+	return fmt.Sprintf("an entitlement request was accepted and stays in effect: %v", e.Err)
+}
+
+func (e *EntitlementAppliedError) Unwrap() error {
+	return e.Err
+}
+
+func EntitlementApplied(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &EntitlementAppliedError{Err: err}
+}
+
+func IsEntitlementApplied(err error) bool {
+	var applied *EntitlementAppliedError
+	return errors.As(err, &applied)
+}
+
+// FailedFlowStage describes a failed stage of an entitlement flow
+type FailedFlowStage struct {
+	Name         string
+	Status       string
+	ErrorType    string
+	ErrorMessage string
+}
+
+func EntitlementFlowIDMissing(tenantName string) error {
+	return fmt.Errorf("%w: flow id in the entitlement response of tenant %s", ErrNotFound, tenantName)
+}
+
+func EntitlementFlowPollFailed(flowID string, failedPolls int, err error) error {
+	return fmt.Errorf("status request of entitlement flow %s failed %d times in a row: %w", flowID, failedPolls, err)
+}
+
+func EntitlementFlowResponseInvalid(flowID string, err error) error {
+	return fmt.Errorf("status response of entitlement flow %s cannot be read: %w", flowID, err)
+}
+
+func EntitlementFlowStatusUnknown(flowID, status string) error {
+	return fmt.Errorf("entitlement flow %s has the unknown status %q", flowID, status)
+}
+
+// A confirmation timeout fails every event publisher stage of the application, dozens of them with the same error,
+// so the error lists only the first stages and caps each entry; the flow endpoint it names has the full list
+const (
+	maxListedFlowStages   = 5
+	maxFlowStageDetailLen = 300
+)
+
+func EntitlementFlowFailed(tenantName, flowID, status string, stages []FailedFlowStage) error {
+	var (
+		details       = make([]string, 0, len(stages))
+		untypedStages bool
+		shortened     bool
+	)
+	for _, stage := range stages {
+		detail := fmt.Sprintf("%s (%s)", stage.Name, stage.Status)
+		switch {
+		case stage.ErrorType != "" && stage.ErrorMessage != "":
+			detail += fmt.Sprintf(": %s: %s", stage.ErrorType, stage.ErrorMessage)
+		case stage.ErrorType != "":
+			detail += fmt.Sprintf(": %s", stage.ErrorType)
+		case stage.ErrorMessage != "":
+			untypedStages = true
+			detail += fmt.Sprintf(": %s (no error type)", stage.ErrorMessage)
+		default:
+			untypedStages = true
+			detail += ": no error type or message"
+		}
+		if runes := []rune(detail); len(runes) > maxFlowStageDetailLen {
+			detail = string(runes[:maxFlowStageDetailLen]) + "..."
+			shortened = true
+		}
+		details = append(details, detail)
+	}
+
+	message := fmt.Sprintf("entitlement flow %s of tenant %s ended with status %s", flowID, tenantName, status)
+	if len(details) == 0 {
+		message += "; the flow reports no failed stage"
+	} else {
+		listed := details
+		if len(details) > maxListedFlowStages {
+			listed = details[:maxListedFlowStages]
+			shortened = true
+		}
+		message += fmt.Sprintf("; failed stages: %s", strings.Join(listed, "; "))
+		if omitted := len(details) - len(listed); omitted > 0 {
+			message += fmt.Sprintf("; ... and %d more", omitted)
+		}
+	}
+	if shortened {
+		message += fmt.Sprintf("; full stage list: GET /entitlement-flows/%s?includeStages=true on mgr-tenant-entitlements", flowID)
+	}
+	if untypedStages {
+		message += "; a stage without an error type may not have been confirmed within ASYNC_CONFIRMATION_TIMEOUT" +
+			" (mgr-tenant-entitlements environment in the base profile)"
+	}
+
+	return fmt.Errorf("%w: %s; to recover, undeploy and redeploy the application", ErrDeploymentFailed, message)
 }
 
 // ==================== Search/Reindex Errors ====================

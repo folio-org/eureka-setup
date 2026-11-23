@@ -467,6 +467,7 @@ func TestCheckRouteReadiness_Success(t *testing.T) {
 			{ID: "route-11", Expression: `(http.path == "/entitlements" && http.method == "POST")`},
 			{ID: "route-12", Expression: `(http.path == "/entitlements" && http.method == "PUT")`},
 			{ID: "route-13", Expression: `(http.path == "/entitlements" && http.method == "DELETE")`},
+			{ID: "route-14", Expression: `(http.path ~ "^/entitlement-flows/([^/]+)$" && http.method == "GET")`},
 		},
 	}
 
@@ -509,6 +510,7 @@ func TestFindRouteByExpressions_AllExpressionsMatched(t *testing.T) {
 			{ID: "route-11", Expression: `(http.path == "/entitlements" && http.method == "POST")`},
 			{ID: "route-12", Expression: `(http.path == "/entitlements" && http.method == "PUT")`},
 			{ID: "route-13", Expression: `(http.path == "/entitlements" && http.method == "DELETE")`},
+			{ID: "route-14", Expression: `(http.path ~ "^/entitlement-flows/([^/]+)$" && http.method == "GET")`},
 		},
 	}
 
@@ -536,6 +538,7 @@ func TestFindRouteByExpressions_AllExpressionsMatched(t *testing.T) {
 		`(http.path == "/entitlements" && http.method == "POST")`,
 		`(http.path == "/entitlements" && http.method == "PUT")`,
 		`(http.path == "/entitlements" && http.method == "DELETE")`,
+		`(http.path ~ "^/entitlement-flows/([^/]+)$" && http.method == "GET")`,
 	}
 
 	// Act
@@ -543,6 +546,6 @@ func TestFindRouteByExpressions_AllExpressionsMatched(t *testing.T) {
 
 	// Assert
 	assert.NoError(t, err)
-	assert.Len(t, routes, 13)
+	assert.Len(t, routes, 14)
 	mockHTTP.AssertExpectations(t)
 }

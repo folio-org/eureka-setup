@@ -18,12 +18,15 @@ const (
 	AttachCapabilitySetsRebalanceWait = 30 * time.Second
 	AttachCapabilitySetsTimeoutWait   = 30 * time.Second
 	ConsortiumTenantStatusWait        = 10 * time.Second
+	CreateTenantEntitlementWait       = 30 * time.Second
+	EntitlementFlowPollWait           = 5 * time.Second
 
 	// Readiness retries
 	ModuleReadinessMaxRetries     = 70
 	KongRouteReadinessMaxRetries  = 30
 	ConsumerGroupRebalanceRetries = 70
 	ConsumerGroupPollMaxRetries   = 70
+	EntitlementFlowMaxFailedPolls = 3
 
 	// Context timeout durations
 	ContextTimeoutDockerList         = 30 * time.Second
@@ -212,6 +215,17 @@ const (
 	ErrNoActiveMembers   = "has no active members."
 	ErrRebalancing       = "is rebalancing."
 	ErrTimeoutException  = "TimeoutException"
+)
+
+// ==================== Entitlement Flow Statuses ====================
+
+const (
+	FlowQueued             = "queued"
+	FlowInProgress         = "in_progress"
+	FlowCancelled          = "cancelled"
+	FlowCancellationFailed = "cancellation_failed"
+	FlowFailed             = "failed"
+	FlowFinished           = "finished"
 )
 
 // ==================== Container Types ====================

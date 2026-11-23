@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/folio-org/eureka-setup/eureka-cli/constant"
 	apperrors "github.com/folio-org/eureka-setup/eureka-cli/errors"
@@ -945,66 +946,75 @@ func TestRemoveTenants_GetTenantsError(t *testing.T) {
 }
 
 func TestCreateTenantEntitlement_Success(t *testing.T) {
-	// Arrange
-	mockHTTP := &testhelpers.MockHTTPClient{}
-	action := testhelpers.NewMockAction()
-	action.KeycloakMasterAccessToken = "test-token"
-	action.ConfigTenants = map[string]any{
-		"test-tenant": map[string]any{},
-	}
-	action.ConfigApplicationID = "app-123"
-	mockTenantSvc := &MockTenantSvc{}
-	svc := managementsvc.New(action, mockHTTP, mockTenantSvc)
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange
+		mockHTTP := &testhelpers.MockHTTPClient{}
+		action := testhelpers.NewMockAction()
+		action.KeycloakMasterAccessToken = "test-token"
+		action.ConfigTenants = map[string]any{
+			"test-tenant": map[string]any{},
+		}
+		action.ConfigApplicationID = "app-123"
+		mockTenantSvc := &MockTenantSvc{}
+		svc := managementsvc.New(action, mockHTTP, mockTenantSvc)
 
-	tenantParam := "param1=value1"
-	mockTenantSvc.On("GetEntitlementTenantParameters", "test-consortium").
-		Return(tenantParam, nil)
+		tenantParam := "param1=value1"
+		mockTenantSvc.On("GetEntitlementTenantParameters", "test-consortium").
+			Return(tenantParam, nil)
 
-	responseBody := `{"tenants": [{"id": "tenant-123", "name": "test-tenant"}], "totalRecords": 1}`
-	mockHTTP.On("GetRetryReturnStruct",
-		mock.MatchedBy(func(url string) bool { return strings.Contains(url, "/tenants") }),
-		mock.Anything,
-		mock.Anything).
-		Run(func(args mock.Arguments) {
-			target := args.Get(2).(*models.TenantsResponse)
-			_ = json.Unmarshal([]byte(responseBody), target)
-		}).
-		Return(nil)
+		responseBody := `{"tenants": [{"id": "tenant-123", "name": "test-tenant"}], "totalRecords": 1}`
+		mockHTTP.On("GetRetryReturnStruct",
+			mock.MatchedBy(func(url string) bool { return strings.Contains(url, "/tenants") }),
+			mock.Anything,
+			mock.Anything).
+			Run(func(args mock.Arguments) {
+				target := args.Get(2).(*models.TenantsResponse)
+				_ = json.Unmarshal([]byte(responseBody), target)
+			}).
+			Return(nil)
 
-	mockHTTP.On("GetRetryReturnStruct",
-		mock.MatchedBy(func(url string) bool {
-			return strings.Contains(url, "/entitlements?tenant=")
-		}),
-		mock.Anything,
-		mock.Anything).
-		Return(nil)
+		mockHTTP.On("GetRetryReturnStruct",
+			mock.MatchedBy(func(url string) bool {
+				return strings.Contains(url, "/entitlements?tenant=")
+			}),
+			mock.Anything,
+			mock.Anything).
+			Return(nil)
 
-	mockHTTP.On("PostReturnStruct",
-		mock.MatchedBy(func(url string) bool {
-			return strings.Contains(url, "/entitlements") && strings.Contains(url, tenantParam)
-		}),
-		mock.MatchedBy(func(payload []byte) bool {
-			var data map[string]any
-			_ = json.Unmarshal(payload, &data)
-			apps := data["applications"].([]any)
-			return data["tenantId"] == "tenant-123" && len(apps) == 1 && apps[0] == "app-123"
-		}),
-		mock.Anything,
-		mock.Anything).
-		Run(func(args mock.Arguments) {
-			target := args.Get(3).(*models.TenantEntitlementResponse)
-			target.FlowID = "flow-123"
-			target.TotalRecords = 1
-		}).
-		Return(nil)
+		mockHTTP.On("PostReturnStruct",
+			mock.MatchedBy(func(url string) bool {
+				return strings.Contains(url, "/entitlements") && strings.Contains(url, tenantParam)
+			}),
+			mock.MatchedBy(func(payload []byte) bool {
+				var data map[string]any
+				_ = json.Unmarshal(payload, &data)
+				apps := data["applications"].([]any)
+				return data["tenantId"] == "tenant-123" && len(apps) == 1 && apps[0] == "app-123"
+			}),
+			mock.Anything,
+			mock.Anything).
+			Run(func(args mock.Arguments) {
+				target := args.Get(3).(*models.TenantEntitlementResponse)
+				target.FlowID = "flow-123"
+				target.TotalRecords = 1
+			}).
+			Return(nil)
 
-	// Act
-	err := svc.CreateTenantEntitlement("test-consortium", constant.TenantType(constant.Member))
+		mockHTTP.On("GetReturnRawBytes",
+			mock.MatchedBy(func(url string) bool {
+				return strings.HasSuffix(url, "/entitlement-flows/flow-123?includeStages=true")
+			}),
+			mock.Anything).
+			Return([]byte(`{"id": "flow-123", "status": "finished"}`), nil)
 
-	// Assert
-	assert.NoError(t, err)
-	mockHTTP.AssertExpectations(t)
-	mockTenantSvc.AssertExpectations(t)
+		// Act
+		err := svc.CreateTenantEntitlement("test-consortium", constant.TenantType(constant.Member))
+
+		// Assert
+		assert.NoError(t, err)
+		mockHTTP.AssertExpectations(t)
+		mockTenantSvc.AssertExpectations(t)
+	})
 }
 
 func TestCreateTenantEntitlement_GetParametersError(t *testing.T) {
@@ -3718,6 +3728,13 @@ func TestUpgradeTenantEntitlement_Success(t *testing.T) {
 			target.FlowID = "flow-123"
 		}).
 		Return(nil)
+
+	mockHTTP.On("GetReturnRawBytes",
+		mock.MatchedBy(func(url string) bool {
+			return strings.HasSuffix(url, "/entitlement-flows/flow-123?includeStages=true")
+		}),
+		mock.Anything).
+		Return([]byte(`{"id": "flow-123", "status": "finished"}`), nil)
 
 	// Act
 	err := svc.UpgradeTenantEntitlement("consortium1", constant.Member, "new-app-id")

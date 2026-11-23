@@ -160,6 +160,10 @@ func (run *Run) RunLocalModule() error {
 	}
 	if !params.SkipTenantEntitlement {
 		if err := run.entitleTenantsToLocalApp(isNew, newAppID); err != nil {
+			// Removing the local application would take away one a tenant is entitled to
+			if errors.IsEntitlementApplied(err) {
+				return err
+			}
 			if cleanupErr := run.cleanupLocalAppOnFailure(appName, keepAppID); cleanupErr != nil {
 				return cleanupErr
 			}

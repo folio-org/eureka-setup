@@ -37,6 +37,9 @@ func (ks *KongSvc) CheckRouteReadiness() error {
 			`(http.path == "/entitlements" && http.method == "POST")`,
 			`(http.path == "/entitlements" && http.method == "PUT")`,
 			`(http.path == "/entitlements" && http.method == "DELETE")`,
+
+			// Entitlement Flows
+			`(http.path ~ "^/entitlement-flows/([^/]+)$" && http.method == "GET")`,
 		}
 		expected     = len(expressions)
 		maxRetries   = helpers.DefaultInt(ks.ReadinessMaxRetries, constant.KongRouteReadinessMaxRetries)

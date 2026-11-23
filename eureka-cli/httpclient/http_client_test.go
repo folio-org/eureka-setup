@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/folio-org/eureka-setup/eureka-cli/action"
+	apperrors "github.com/folio-org/eureka-setup/eureka-cli/errors"
 	"github.com/folio-org/eureka-setup/eureka-cli/httpclient"
 	"github.com/stretchr/testify/assert"
 )
@@ -196,6 +197,7 @@ func TestPostReturnStruct_InvalidJSON(t *testing.T) {
 
 	// Assert
 	assert.Error(t, err)
+	assert.True(t, apperrors.IsResponseBodyInvalid(err))
 }
 
 func TestPostReturnStruct_EOFResponse(t *testing.T) {
@@ -214,6 +216,30 @@ func TestPostReturnStruct_EOFResponse(t *testing.T) {
 
 	// Assert
 	assert.NoError(t, err) // EOF is ignored
+}
+
+func TestPostReturnStruct_TruncatedResponseWithDebugDump(t *testing.T) {
+	// Arrange
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":1`))
+	}))
+	defer server.Close()
+
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	defer slog.SetDefault(previous)
+
+	client := httpclient.New(createTestAction(), createTestLogger())
+	var result TestResponse
+
+	// Act
+	err := client.PostReturnStruct(server.URL, []byte(`{}`), nil, &result)
+
+	// Assert
+	assert.Error(t, err)
+	assert.True(t, apperrors.IsResponseBodyInvalid(err))
 }
 
 func TestPostFormDataReturnStruct_Success(t *testing.T) {
@@ -367,6 +393,25 @@ func TestPutReturnNoContent_Success(t *testing.T) {
 
 	// Assert
 	assert.NoError(t, err)
+}
+
+func TestPutReturnStruct_InvalidJSON(t *testing.T) {
+	// Arrange
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{invalid json}`))
+	}))
+	defer server.Close()
+
+	client := httpclient.New(createTestAction(), createTestLogger())
+	var result TestResponse
+
+	// Act
+	err := client.PutReturnStruct(server.URL, []byte(`{}`), nil, &result)
+
+	// Assert
+	assert.Error(t, err)
+	assert.True(t, apperrors.IsResponseBodyInvalid(err))
 }
 
 func TestPutReturnNoContent_WithHeaders(t *testing.T) {

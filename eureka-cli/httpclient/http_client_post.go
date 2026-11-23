@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/folio-org/eureka-setup/eureka-cli/errors"
 	"github.com/folio-org/eureka-setup/eureka-cli/helpers"
 )
 
@@ -51,13 +52,13 @@ func (hc *HTTPClient) PostReturnStruct(url string, payload []byte, headers map[s
 
 	body, err := io.ReadAll(httpResponse.Body)
 	if err != nil {
-		return err
+		return errors.ResponseBodyInvalid(err)
 	}
 	if len(body) == 0 {
 		return nil
 	}
 
-	return json.Unmarshal(body, target)
+	return errors.ResponseBodyInvalid(json.Unmarshal(body, target))
 }
 
 func (hc *HTTPClient) PostFormDataReturnStruct(url string, formValues url.Values, headers map[string]string, target any) error {

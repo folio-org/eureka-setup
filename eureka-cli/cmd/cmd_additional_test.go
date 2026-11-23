@@ -8,6 +8,7 @@ import (
 
 	"github.com/folio-org/eureka-setup/eureka-cli/action"
 	"github.com/folio-org/eureka-setup/eureka-cli/constant"
+	apperrors "github.com/folio-org/eureka-setup/eureka-cli/errors"
 	"github.com/folio-org/eureka-setup/eureka-cli/models"
 	"github.com/folio-org/eureka-setup/eureka-cli/modulesvc"
 	"github.com/folio-org/eureka-setup/eureka-cli/runconfig"
@@ -215,6 +216,68 @@ func TestUpgradeModule_GetLatestApplicationError(t *testing.T) {
 	t.Skip("UpgradeModule requires extensive mocking; tested via integration tests")
 }
 
+type upgradeModuleTestSetup struct {
+	skipApplication bool
+	skipDeployment  bool
+	readinessErr    error
+	entitlementErr  error
+}
+
+// arrangeUpgradeModule mocks an upgrade of mod-x in app-combined 1.0.0 and returns the recorded order of the registration steps
+func arrangeUpgradeModule(t *testing.T, setup upgradeModuleTestSetup) (*Run, *MockUpgradeModuleSvc, *[]string) {
+	t.Helper()
+	run, mockManagement, mockKeycloak, _, mockDocker, mockModule := newTestRun(action.UpgradeModule)
+	mockUpgrade := &MockUpgradeModuleSvc{}
+	mockModuleProps := &MockModuleProps{}
+	mockRegistrySvc := &MockRegistrySvc{}
+	run.Config.UpgradeModuleSvc = mockUpgrade
+	run.Config.ModuleProps = mockModuleProps
+	run.Config.RegistrySvc = mockRegistrySvc
+
+	originalParams := params
+	t.Cleanup(func() { params = originalParams })
+	params = action.Param{
+		ModuleName:           "mod-x",
+		ModuleVersion:        "1.1.0",
+		Namespace:            constant.SnapshotNamespace, // folioci -> shouldBuild=false
+		SkipModuleDeployment: setup.skipDeployment,
+		SkipApplication:      setup.skipApplication,
+	}
+
+	calls := &[]string{}
+	record := func(name string) func(mock.Arguments) {
+		return func(mock.Arguments) { *calls = append(*calls, name) }
+	}
+	mockKeycloak.On("GetMasterAccessToken", mock.AnythingOfType("constant.KeycloakGrantType")).Return("master-token", nil)
+	mockManagement.On("GetModuleDiscovery", "mod-x").Return(models.ModuleDiscoveryResponse{
+		Discovery: []models.ModuleDiscovery{{ID: "mod-x-1.0.0"}},
+	}, nil)
+	mockUpgrade.On("SetNewModuleVersionAndIDIntoContext").Return(nil)
+	mockUpgrade.On("SetDefaultNamespaceIntoContext").Return()
+	mockDocker.On("Create").Return(nil, nil)
+	mockDocker.On("Close", mock.Anything).Return()
+	mockModule.On("GetVaultRootToken", mock.Anything).Return("", nil)
+	mockModuleProps.On("ReadBackendModules", false, false).Return(map[string]models.BackendModule{}, nil)
+	mockRegistrySvc.On("GetModules", false, false).Return(&models.ProxyModulesByRegistry{}, nil)
+	mockRegistrySvc.On("ResolveModuleMetadata", mock.Anything).Return()
+	mockUpgrade.On("DeployModuleAndSidecarPair", mock.Anything, mock.Anything).Return(nil)
+	mockManagement.On("GetLatestApplication").Return(map[string]any{"name": "app-combined", "version": "1.0.0"}, nil)
+	mockUpgrade.On("UpdateBackendModules", "mod-x", "1.1.0", false, mock.Anything).Return([]map[string]any{}, []map[string]string{}, "mod-x-1.0.0", nil)
+	mockUpgrade.On("UpdateFrontendModules", false, mock.Anything).Return(nil)
+	mockManagement.On("CreateNewApplication", mock.Anything).Return(nil).Run(record("application"))
+	mockManagement.On("CreateNewModuleDiscovery", mock.Anything).Return(nil).Run(record("discovery"))
+	mockModule.On("CheckSidecarReadiness", mock.AnythingOfType("*modulesvc.ModulePair")).Return(setup.readinessErr).Run(record("sidecarReadiness"))
+	mockManagement.On("UpgradeTenantEntitlement", mock.Anything, mock.Anything, "app-combined-1.0.1").Return(setup.entitlementErr).Run(record("entitlement"))
+	mockManagement.On("GetTenants", mock.Anything, mock.Anything).Return([]any{map[string]any{"name": "test-tenant"}}, nil)
+	mockManagement.On("GetTenantEntitlements", "test-tenant", false).Return(models.TenantEntitlementResponse{
+		Entitlements: []models.TenantEntitlementDTO{{ApplicationID: "app-combined-1.0.0"}},
+	}, nil)
+	mockManagement.On("RemoveApplications", "app-combined", "app-combined-1.0.0").Return(nil).Run(record("removeOnFailure"))
+	mockManagement.On("RemoveApplications", "app-combined", "app-combined-1.0.1").Return(nil).Run(record("removeSuperseded"))
+
+	return run, mockUpgrade, calls
+}
+
 func TestUpgradeModule_SidecarReadinessAfterRegistration(t *testing.T) {
 	tests := []struct {
 		name            string
@@ -248,66 +311,56 @@ func TestUpgradeModule_SidecarReadinessAfterRegistration(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Arrange
-			run, mockManagement, mockKeycloak, _, mockDocker, mockModule := newTestRun(action.UpgradeModule)
-			mockUpgrade := &MockUpgradeModuleSvc{}
-			mockModuleProps := &MockModuleProps{}
-			mockRegistrySvc := &MockRegistrySvc{}
-			run.Config.UpgradeModuleSvc = mockUpgrade
-			run.Config.ModuleProps = mockModuleProps
-			run.Config.RegistrySvc = mockRegistrySvc
-
-			originalParams := params
-			defer func() { params = originalParams }()
-			params = action.Param{
-				ModuleName:           "mod-x",
-				ModuleVersion:        "1.1.0",
-				Namespace:            constant.SnapshotNamespace, // folioci -> shouldBuild=false
-				SkipModuleDeployment: tt.skipDeployment,
-				SkipApplication:      tt.skipApplication,
-			}
-
-			var calls []string
-			record := func(name string) func(mock.Arguments) {
-				return func(mock.Arguments) { calls = append(calls, name) }
-			}
-			mockKeycloak.On("GetMasterAccessToken", mock.AnythingOfType("constant.KeycloakGrantType")).Return("master-token", nil)
-			mockManagement.On("GetModuleDiscovery", "mod-x").Return(models.ModuleDiscoveryResponse{
-				Discovery: []models.ModuleDiscovery{{ID: "mod-x-1.0.0"}},
-			}, nil)
-			mockUpgrade.On("SetNewModuleVersionAndIDIntoContext").Return(nil)
-			mockUpgrade.On("SetDefaultNamespaceIntoContext").Return()
-			mockDocker.On("Create").Return(nil, nil)
-			mockDocker.On("Close", mock.Anything).Return()
-			mockModule.On("GetVaultRootToken", mock.Anything).Return("", nil)
-			mockModuleProps.On("ReadBackendModules", false, false).Return(map[string]models.BackendModule{}, nil)
-			mockRegistrySvc.On("GetModules", false, false).Return(&models.ProxyModulesByRegistry{}, nil)
-			mockRegistrySvc.On("ResolveModuleMetadata", mock.Anything).Return()
-			mockUpgrade.On("DeployModuleAndSidecarPair", mock.Anything, mock.Anything).Return(nil)
-			mockManagement.On("GetLatestApplication").Return(map[string]any{"name": "app-combined", "version": "1.0.0"}, nil)
-			mockUpgrade.On("UpdateBackendModules", "mod-x", "1.1.0", false, mock.Anything).Return([]map[string]any{}, []map[string]string{}, "mod-x-1.0.0", nil)
-			mockUpgrade.On("UpdateFrontendModules", false, mock.Anything).Return(nil)
-			mockManagement.On("CreateNewApplication", mock.Anything).Return(nil).Run(record("application"))
-			mockManagement.On("CreateNewModuleDiscovery", mock.Anything).Return(nil).Run(record("discovery"))
-			mockModule.On("CheckSidecarReadiness", mock.AnythingOfType("*modulesvc.ModulePair")).Return(tt.readinessErr).Run(record("sidecarReadiness"))
-			mockManagement.On("UpgradeTenantEntitlement", mock.Anything, mock.Anything, "app-combined-1.0.1").Return(nil).Run(record("entitlement"))
-			mockManagement.On("GetTenants", mock.Anything, mock.Anything).Return([]any{map[string]any{"name": "test-tenant"}}, nil)
-			mockManagement.On("GetTenantEntitlements", "test-tenant", false).Return(models.TenantEntitlementResponse{
-				Entitlements: []models.TenantEntitlementDTO{{ApplicationID: "app-combined-1.0.0"}},
-			}, nil)
-			mockManagement.On("RemoveApplications", "app-combined", "app-combined-1.0.0").Return(nil).Run(record("removeOnFailure"))
-			mockManagement.On("RemoveApplications", "app-combined", "app-combined-1.0.1").Return(nil).Run(record("removeSuperseded"))
+			run, mockUpgrade, calls := arrangeUpgradeModule(t, upgradeModuleTestSetup{
+				skipApplication: tt.skipApplication,
+				skipDeployment:  tt.skipDeployment,
+				readinessErr:    tt.readinessErr,
+			})
 
 			// Act
 			err := run.UpgradeModule()
 
 			// Assert
 			assert.Equal(t, tt.wantErr, err)
-			assert.Equal(t, tt.wantCalls, calls)
+			assert.Equal(t, tt.wantCalls, *calls)
 			if tt.skipDeployment {
 				mockUpgrade.AssertNotCalled(t, "DeployModuleAndSidecarPair", mock.Anything, mock.Anything)
 			} else {
 				mockUpgrade.AssertCalled(t, "DeployModuleAndSidecarPair", mock.Anything, mock.Anything)
 			}
+		})
+	}
+}
+
+func TestUpgradeModule_EntitlementFailure(t *testing.T) {
+	appliedErr := apperrors.EntitlementApplied(assert.AnError)
+	tests := []struct {
+		name           string
+		entitlementErr error
+		wantCalls      []string
+	}{
+		{
+			name:           "rejected request removes the new application version",
+			entitlementErr: assert.AnError,
+			wantCalls:      []string{"application", "discovery", "sidecarReadiness", "entitlement", "removeOnFailure"},
+		},
+		{
+			name:           "applied entitlement keeps every application version",
+			entitlementErr: appliedErr,
+			wantCalls:      []string{"application", "discovery", "sidecarReadiness", "entitlement"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			run, _, calls := arrangeUpgradeModule(t, upgradeModuleTestSetup{entitlementErr: tt.entitlementErr})
+
+			// Act
+			err := run.UpgradeModule()
+
+			// Assert
+			assert.Equal(t, tt.entitlementErr, err)
+			assert.Equal(t, tt.wantCalls, *calls)
 		})
 	}
 }
@@ -417,6 +470,49 @@ func TestRunLocalModule_EntitlementFailureKeepsPreviousVersion(t *testing.T) {
 	mockManagement.AssertCalled(t, "RemoveApplications", "app-local", "app-local-1.0.1")
 	mockManagement.AssertExpectations(t)
 	mockUpgrade.AssertExpectations(t)
+}
+
+func TestRunLocalModule_AppliedEntitlementFailureKeepsApplications(t *testing.T) {
+	appliedErr := apperrors.EntitlementApplied(assert.AnError)
+	tests := []struct {
+		name              string
+		existingApp       map[string]any
+		entitlementMethod string
+		newAppID          string
+	}{
+		{
+			name:              "upgrade of the local application",
+			existingApp:       existingLocalApp(),
+			entitlementMethod: "UpgradeTenantEntitlement",
+			newAppID:          "app-local-1.0.2",
+		},
+		{
+			name:              "first entitlement of the local application",
+			entitlementMethod: "CreateTenantEntitlementForApplication",
+			newAppID:          "app-local-1.0.0",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Arrange
+			run, mockManagement, mockUpgrade, cleanup := setupRunLocalModuleRollbackTest(t)
+			defer cleanup()
+
+			mockManagement.On("GetLatestApplicationByName", "app-local").Return(tt.existingApp, nil)
+			mockManagement.On("CreateNewApplication", mock.Anything).Return(nil)
+			mockManagement.On("CreateNewModuleDiscovery", mock.Anything).Return(nil)
+			mockManagement.On(tt.entitlementMethod, mock.Anything, mock.Anything, tt.newAppID).Return(appliedErr)
+
+			// Act
+			err := run.RunLocalModule()
+
+			// Assert
+			assert.Equal(t, appliedErr, err)
+			mockManagement.AssertNotCalled(t, "RemoveApplications", mock.Anything, mock.Anything)
+			mockManagement.AssertExpectations(t)
+			mockUpgrade.AssertExpectations(t)
+		})
+	}
 }
 
 func TestReserveUsedHostPorts_SeedsReservedPortsFromRunningContainers(t *testing.T) {

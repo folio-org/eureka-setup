@@ -41,6 +41,29 @@ type TenantEntitlementDTO struct {
 	TenantID      string `json:"tenantId"`
 }
 
+// EntitlementFlow represents the response of an entitlement flow request with its stages included
+type EntitlementFlow struct {
+	ID               string                       `json:"id"`
+	Status           string                       `json:"status"`
+	Stages           []EntitlementFlowStage       `json:"stages"`
+	ApplicationFlows []EntitlementApplicationFlow `json:"applicationFlows"`
+}
+
+// EntitlementApplicationFlow represents the part of an entitlement flow that handles one application
+type EntitlementApplicationFlow struct {
+	ApplicationID string                 `json:"applicationId"`
+	Status        string                 `json:"status"`
+	Stages        []EntitlementFlowStage `json:"stages"`
+}
+
+// EntitlementFlowStage represents a stage of an entitlement flow; a module stage is named <moduleId>-<stage>
+type EntitlementFlowStage struct {
+	Name         string `json:"name"`
+	Status       string `json:"status"`
+	ErrorType    string `json:"errorType"`
+	ErrorMessage string `json:"errorMessage"`
+}
+
 // ==================== Application Management ====================
 
 // ApplicationDescriptorSource is an Eureka application descriptor read from application.descriptor (file or URL).
