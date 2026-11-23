@@ -299,8 +299,10 @@ The command follows a multi-phase workflow:
 
 #### Phase 6: Tenant Entitlement Upgrade
 
-- Upgrades entitlements for all tenants to new application version
-- Includes rollback mechanism on failure
+- Upgrades entitlements for all tenants to new application version, one tenant after the other
+- Waits for each tenant's entitlement flow to finish before the next request
+- Includes rollback mechanism while no request has been accepted
+- Reports a failure after an accepted request (a failed flow, a later tenant's request) without a rollback, because the entitlement is in effect
 
 #### Phase 7: Cleanup
 
@@ -407,7 +409,7 @@ eureka-cli upgradeModule \
 3. **Module Deployment Phase**: Deploys new containers with health checks
 4. **Application Update Phase**: Creates new application version with updated modules
 5. **Module Discovery Update**: Updates Kong routing with rollback on failure
-6. **Tenant Entitlement Upgrade**: Upgrades all tenant entitlements with rollback on failure
+6. **Tenant Entitlement Upgrade**: Upgrades all tenant entitlements and waits for each entitlement flow, with rollback while no request has been accepted
 7. **Cleanup Old Applications**: Removes old versions (keeps new one)
 
 ### upgradeModule Common Scenarios
@@ -449,7 +451,7 @@ The `runLocalModule` command builds and runs a **private, not-yet-published** ba
 - **Child-application management** (create `app-local-1.0.0`, or patch-bump and merge on subsequent runs)
 - **Module discovery registration** in Kong
 - **Tenant entitlement** to the local application
-- **Automatic rollback** on discovery / entitlement failure
+- **Automatic rollback** on a discovery failure or a rejected entitlement request
 
 ### runLocalModule Prerequisites
 
@@ -503,7 +505,9 @@ The command follows a multi-phase workflow:
 
 - New app: attaches every configured tenant to the local application (POST)
 - Existing app: upgrades tenant entitlements to the new version (PUT)
-- Rolls back the just-created application version on failure
+- Waits for each tenant's entitlement flow to finish before the next request
+- Rolls back the just-created application version while no request has been accepted
+- Reports a failure after an accepted request without a rollback
 
 #### RLM Phase 8: Cleanup
 
@@ -585,15 +589,17 @@ eureka-cli undeployApplication --applicationName app-local
 4. **Module Deployment Phase**: Reserves used host ports, deploys module + sidecar with health checks
 5. **Application Update Phase**: Creates `app-local-1.0.0` or patch-bumps and merges the module
 6. **Module Discovery**: Registers the sidecar location in Kong, with rollback on failure
-7. **Tenant Entitlement**: Attaches (new) or upgrades (existing) tenant entitlements, with rollback on failure
+7. **Tenant Entitlement**: Attaches (new) or upgrades (existing) tenant entitlements and waits for each entitlement flow, with rollback while no request has been accepted
 8. **Cleanup**: Removes superseded `app-local` versions
 
 ### runLocalModule Rollback Behavior
 
-If the run fails during **module discovery** or **tenant entitlement**, it is rolled back the same way `upgradeModule` rolls back:
+If the run fails during **module discovery**, the sidecar readiness check or with a rejected **tenant entitlement** request, it is rolled back the same way `upgradeModule` rolls back:
 
 - The just-created `app-local` version is removed; the previous version (if any) is left intact
 - The command exits non-zero with the underlying error
+
+Once an entitlement request has been accepted, nothing is rolled back: a failed entitlement flow or a failing request of a later tenant leaves the new `app-local` version in place, because the entitlement is in effect. The same holds for `upgradeModule`. See [Using the entitlement feedback loop](../README.md#using-the-entitlement-feedback-loop) for the recovery.
 
 The deployed module + sidecar containers are left running — each `runLocalModule` replaces them anyway (it undeploys the pair before redeploying) — so simply re-run the command once the underlying issue is fixed. To fully remove a local application, use `undeployApplication --applicationName app-local`.
 
