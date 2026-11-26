@@ -160,4 +160,8 @@ eureka-cli deployApplication -bo
 
 > Vault is stateful: its bootstrap scripts are baked into the image and run against the persisted `vault-*` volumes on startup. A stale Vault image shows up as a missing Userpass sign-in method or a failed `admin/admin` login (see Troubleshooting). If a rebuilt image changes the bootstrap in a way that is incompatible with existing state, wipe the volumes and re-bootstrap with `eureka-cli undeploySystem` (`compose down --volumes`) followed by a fresh deploy.
 
-_Kafka tools_ is the official `apache/kafka` image (JVM variant) idling on `sleep infinity`, pinned to `KAFKA_VERSION` so it always matches the broker. It needs no custom image or manual maintenance - bump `KAFKA_VERSION` in `misc/.env` to move both the broker and the tools together.
+The Kafka broker runs the `apache/kafka-native` image, which contains no Kafka CLI scripts. To run them, for example to inspect consumer groups, start a throwaway container of the JVM image with the same `KAFKA_VERSION` (from `misc/.env`) on the `eureka` network:
+
+```bash
+docker run --rm --network eureka "apache/kafka:$(sed -n 's/^KAFKA_VERSION=//p' ~/.eureka/misc/.env)" /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka.eureka:9092 --list
+```

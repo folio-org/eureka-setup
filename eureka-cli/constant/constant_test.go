@@ -102,11 +102,10 @@ func TestGetInitialRequiredContainers(t *testing.T) {
 	containers := GetInitialRequiredContainers()
 
 	// Assert
-	assert.Len(t, containers, 8)
+	assert.Len(t, containers, 7)
 	assert.Contains(t, containers, DozzleContainer)
 	assert.Contains(t, containers, PostgreSQLContainer)
 	assert.Contains(t, containers, KafkaContainer)
-	assert.Contains(t, containers, KafkaToolsContainer)
 	assert.Contains(t, containers, VaultContainer)
 	assert.Contains(t, containers, KeycloakProxyContainer)
 	assert.Contains(t, containers, KeycloakContainer)
@@ -121,11 +120,10 @@ func TestGetInitialRequiredContainers_OrderPreserved(t *testing.T) {
 	assert.Equal(t, DozzleContainer, containers[0])
 	assert.Equal(t, PostgreSQLContainer, containers[1])
 	assert.Equal(t, KafkaContainer, containers[2])
-	assert.Equal(t, KafkaToolsContainer, containers[3])
-	assert.Equal(t, VaultContainer, containers[4])
-	assert.Equal(t, KeycloakProxyContainer, containers[5])
-	assert.Equal(t, KeycloakContainer, containers[6])
-	assert.Equal(t, KongContainer, containers[7])
+	assert.Equal(t, VaultContainer, containers[3])
+	assert.Equal(t, KeycloakProxyContainer, containers[4])
+	assert.Equal(t, KeycloakContainer, containers[5])
+	assert.Equal(t, KongContainer, containers[6])
 }
 
 // ==================== GetProfiles Tests ====================

@@ -25,7 +25,6 @@ Module: `github.com/folio-org/eureka-setup/eureka-cli`
 | Tenant             | `tenantsvc/`             | Tenant configuration and parameter management                                            |
 | User               | `usersvc/`               | User CRUD operations                                                                     |
 | Search             | `searchsvc/`             | Elasticsearch reindex operations                                                         |
-| Kafka              | `kafkasvc/`              | Kafka broker health check                                                                |
 | AWS                | `awssvc/`                | AWS ECR registry authentication                                                          |
 | HTTP               | `httpclient/`            | `HTTPClientRunner` interface + retry wrapper                                             |
 | Exec               | `execsvc/`               | Shell exec wrapper: `Exec`, `ExecReturnOutput`, `ExecFromDir`                            |

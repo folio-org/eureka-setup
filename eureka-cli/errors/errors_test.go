@@ -419,36 +419,6 @@ func TestCloneFailed(t *testing.T) {
 	})
 }
 
-// ==================== Kafka Errors Tests ====================
-
-func TestKafkaNotReady(t *testing.T) {
-	t.Run("TestKafkaNotReady_Success", func(t *testing.T) {
-		// Arrange
-		baseErr := errors.New("connection timeout")
-
-		// Act
-		result := apperrors.KafkaNotReady(baseErr)
-
-		// Assert
-		assert.Error(t, result)
-		assert.Contains(t, result.Error(), "kafka not ready")
-		assert.True(t, errors.Is(result, apperrors.ErrNotReady))
-		assert.True(t, errors.Is(result, baseErr))
-	})
-}
-
-func TestKafkaBrokerAPIFailed(t *testing.T) {
-	t.Run("TestKafkaBrokerAPIFailed_Success", func(t *testing.T) {
-		// Act
-		result := apperrors.KafkaBrokerAPIFailed()
-
-		// Assert
-		assert.Error(t, result)
-		assert.Contains(t, result.Error(), "no output from Kafka broker API")
-		assert.True(t, errors.Is(result, apperrors.ErrNotReady))
-	})
-}
-
 // ==================== Keycloak Errors Tests ====================
 
 func TestAccessTokenNotFound(t *testing.T) {

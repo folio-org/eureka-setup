@@ -594,16 +594,6 @@ func (m *MockSearchSvc) ReindexInstanceRecords(tenantName string) error {
 	return args.Error(0)
 }
 
-// MockKafkaSvc is a mock for kafkasvc.KafkaProcessor
-type MockKafkaSvc struct {
-	mock.Mock
-}
-
-func (m *MockKafkaSvc) CheckBrokerReadiness() error {
-	args := m.Called()
-	return args.Error(0)
-}
-
 type MockModuleProps struct {
 	mock.Mock
 }
@@ -1741,8 +1731,6 @@ func TestAttachCapabilitySets(t *testing.T) {
 			// Arrange
 			homeDir := testhelpers.SetTempConfigDir(t)
 			run, mockManagement, mockKeycloak, _, mockDocker, mockModule := newTestRun(action.AttachCapabilitySets)
-			mockKafkaSvc := &MockKafkaSvc{}
-			run.Config.KafkaSvc = mockKafkaSvc
 
 			mockDocker.On("Create").Return(nil, nil)
 			mockModule.On("GetVaultRootToken", mock.Anything).Return("", nil)
@@ -1763,7 +1751,6 @@ func TestAttachCapabilitySets(t *testing.T) {
 			} else {
 				mockKeycloak.AssertNotCalled(t, "AttachCapabilitySetsToRoles", mock.Anything)
 			}
-			mockKafkaSvc.AssertNotCalled(t, "CheckBrokerReadiness")
 			entries, readErr := os.ReadDir(homeDir)
 			assert.NoError(t, readErr)
 			assert.Empty(t, entries)

@@ -164,7 +164,6 @@ const (
 	DozzleContainer        = "dozzle"
 	PostgreSQLContainer    = "postgres"
 	KafkaContainer         = "kafka"
-	KafkaToolsContainer    = "kafka-tools"
 	KeycloakProxyContainer = "keycloak"
 	KeycloakContainer      = "keycloak-internal"
 	KongContainer          = "kong"
@@ -187,7 +186,6 @@ const (
 	VaultServerPort = "8200"
 
 	// System container internal endpoints
-	KafkaTCP     = "kafka.eureka:9092"
 	VaultHTTP    = "http://vault.eureka:8200"
 	KeycloakHTTP = "http://keycloak.eureka:8080"
 
@@ -284,7 +282,6 @@ func GetInitialRequiredContainers() []string {
 		DozzleContainer,
 		PostgreSQLContainer,
 		KafkaContainer,
-		KafkaToolsContainer,
 		VaultContainer,
 		KeycloakProxyContainer,
 		KeycloakContainer,

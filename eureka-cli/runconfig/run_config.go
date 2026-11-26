@@ -12,7 +12,6 @@ import (
 	"github.com/folio-org/eureka-setup/eureka-cli/gitclient"
 	"github.com/folio-org/eureka-setup/eureka-cli/httpclient"
 	"github.com/folio-org/eureka-setup/eureka-cli/interceptmodulesvc"
-	"github.com/folio-org/eureka-setup/eureka-cli/kafkasvc"
 	"github.com/folio-org/eureka-setup/eureka-cli/keycloaksvc"
 	"github.com/folio-org/eureka-setup/eureka-cli/kongsvc"
 	"github.com/folio-org/eureka-setup/eureka-cli/managementsvc"
@@ -47,7 +46,6 @@ type Infrastructure struct {
 
 type Services struct {
 	AWSSvc             awssvc.AWSProcessor
-	KafkaSvc           kafkasvc.KafkaProcessor
 	KeycloakSvc        keycloaksvc.KeycloakProcessor
 	KongSvc            kongsvc.KongProcessor
 	RegistrySvc        registrysvc.RegistryProcessor
@@ -98,7 +96,6 @@ func New(action *action.Action, logger *slog.Logger) (*RunConfig, error) {
 		Services: &Services{
 			AWSSvc:             awsSvc,
 			KongSvc:            kongsvc.New(action, httpClient),
-			KafkaSvc:           kafkasvc.New(action, execSvc),
 			KeycloakSvc:        keycloaksvc.New(action, httpClient, vaultClient, managementSvc),
 			RegistrySvc:        registrySvc,
 			ModuleProps:        moduleprops.New(action),

@@ -221,16 +221,6 @@ func CheckoutOriginMismatch(repoLabel string, dir string, configuredURL string, 
 	return fmt.Errorf("%w: checkout of %s at %s was cloned from %q, not from the configured %q; pass -u to replace the checkout or remove the directory", ErrInvalidInput, repoLabel, dir, originURL, configuredURL)
 }
 
-// ==================== Kafka Errors ====================
-
-func KafkaNotReady(err error) error {
-	return fmt.Errorf("%w: kafka not ready: %w", ErrNotReady, err)
-}
-
-func KafkaBrokerAPIFailed() error {
-	return fmt.Errorf("%w: no output from Kafka broker API", ErrNotReady)
-}
-
 // ==================== Keycloak Errors ====================
 
 func AccessTokenNotFound(requestURL string) error {
