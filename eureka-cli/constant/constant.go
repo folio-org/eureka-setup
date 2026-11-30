@@ -7,23 +7,21 @@ import (
 
 const (
 	// Command wait durations
-	DeployApplicationPartitionWait    = 15 * time.Second
-	DeploySystemWait                  = 15 * time.Second
-	DeployAdditionalSystemWait        = 15 * time.Second
-	DeployManagementWait              = 5 * time.Second
-	DeployModulesWait                 = 5 * time.Second
-	ModuleReadinessWait               = 10 * time.Second
-	KongReadinessWait                 = 10 * time.Second
-	AttachCapabilitySetsPollWait      = 30 * time.Second
-	AttachCapabilitySetsRebalanceWait = 30 * time.Second
-	AttachCapabilitySetsTimeoutWait   = 30 * time.Second
-	ConsortiumTenantStatusWait        = 10 * time.Second
+	DeployApplicationPartitionWait = 15 * time.Second
+	DeploySystemWait               = 15 * time.Second
+	DeployAdditionalSystemWait     = 15 * time.Second
+	DeployManagementWait           = 5 * time.Second
+	DeployModulesWait              = 5 * time.Second
+	ModuleReadinessWait            = 10 * time.Second
+	KongReadinessWait              = 10 * time.Second
+	ConsortiumTenantStatusWait     = 10 * time.Second
+	CreateTenantEntitlementWait    = 30 * time.Second
+	EntitlementFlowPollWait        = 5 * time.Second
 
 	// Readiness retries
 	ModuleReadinessMaxRetries     = 70
 	KongRouteReadinessMaxRetries  = 30
-	ConsumerGroupRebalanceRetries = 70
-	ConsumerGroupPollMaxRetries   = 70
+	EntitlementFlowMaxFailedPolls = 3
 
 	// Context timeout durations
 	ContextTimeoutDockerList         = 30 * time.Second
@@ -131,8 +129,7 @@ const (
 	EurekaRegistry = "eureka"
 
 	// Files
-	ModulesFile               = "modules.json"
-	CapabilitySetsFilePattern = "%s_capability_sets.json"
+	ModulesFile = "modules.json"
 
 	// Docker compose properties
 	DockerComposeWorkDir = "./misc"
@@ -161,14 +158,12 @@ const (
 	VaultRootTokenPattern = "init.sh: Root VAULT TOKEN is:"
 	ColonDelimitedPattern = ".*:"
 	ModuleIDPattern       = `^([a-z_-]+)([\d_.-]+)([-\w.]+)$`
-	NewLinePattern        = `[\r\n\s-]+`
 	ProtocolPattern       = `^[a-zA-Z]+://`
 
 	// System containers name
 	DozzleContainer        = "dozzle"
 	PostgreSQLContainer    = "postgres"
 	KafkaContainer         = "kafka"
-	KafkaToolsContainer    = "kafka-tools"
 	KeycloakProxyContainer = "keycloak"
 	KeycloakContainer      = "keycloak-internal"
 	KongContainer          = "kong"
@@ -191,7 +186,6 @@ const (
 	VaultServerPort = "8200"
 
 	// System container internal endpoints
-	KafkaTCP     = "kafka.eureka:9092"
 	VaultHTTP    = "http://vault.eureka:8200"
 	KeycloakHTTP = "http://keycloak.eureka:8080"
 
@@ -205,13 +199,17 @@ const (
 	// Backend modules
 	ModSearchModule           = "mod-search"
 	ModDataExportWorkerModule = "mod-data-export-worker"
+)
 
-	// Kafka consumer group properties
-	ConsumerGroupSuffix  = "mod-roles-keycloak-capability-group"
-	ConsumerGroupPattern = `^%s(-.*)?$`
-	ErrNoActiveMembers   = "has no active members."
-	ErrRebalancing       = "is rebalancing."
-	ErrTimeoutException  = "TimeoutException"
+// ==================== Entitlement Flow Statuses ====================
+
+const (
+	FlowQueued             = "queued"
+	FlowInProgress         = "in_progress"
+	FlowCancelled          = "cancelled"
+	FlowCancellationFailed = "cancellation_failed"
+	FlowFailed             = "failed"
+	FlowFinished           = "finished"
 )
 
 // ==================== Container Types ====================
@@ -284,7 +282,6 @@ func GetInitialRequiredContainers() []string {
 		DozzleContainer,
 		PostgreSQLContainer,
 		KafkaContainer,
-		KafkaToolsContainer,
 		VaultContainer,
 		KeycloakProxyContainer,
 		KeycloakContainer,

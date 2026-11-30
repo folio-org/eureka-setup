@@ -84,7 +84,7 @@ func (hc *HTTPClient) doRequest(method, url string, payload []byte, headers map[
 	}
 	if err := helpers.DumpResponse(method, url, httpResponse, false); err != nil {
 		CloseResponse(httpResponse)
-		return nil, err
+		return nil, errors.ResponseBodyInvalid(err)
 	}
 
 	return httpResponse, nil

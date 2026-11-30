@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+
+	"github.com/folio-org/eureka-setup/eureka-cli/errors"
 )
 
 // HTTPClientPutManager defines the interface for HTTP PUT operations
@@ -31,11 +33,11 @@ func (hc *HTTPClient) PutReturnStruct(url string, payload []byte, headers map[st
 
 	body, err := io.ReadAll(httpResponse.Body)
 	if err != nil {
-		return err
+		return errors.ResponseBodyInvalid(err)
 	}
 	if len(body) == 0 {
 		return nil
 	}
 
-	return json.Unmarshal(body, target)
+	return errors.ResponseBodyInvalid(json.Unmarshal(body, target))
 }

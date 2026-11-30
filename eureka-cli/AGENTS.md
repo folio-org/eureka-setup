@@ -15,7 +15,7 @@ Module: `github.com/folio-org/eureka-setup/eureka-cli`
 | Run config         | `runconfig/`             | `RunConfig{*Infrastructure, *Services}` wired by DI at startup                           |
 | Registry           | `registrysvc/`           | Fetches module lists from LSP/FAR, partitions folio/eureka, persists to `~/modules.json` |
 | Module deploy      | `modulesvc/`             | Pull, deploy, undeploy, readiness; split across `module_svc*.go` files                   |
-| Management API     | `managementsvc/`         | mgr-* API calls: tenants, entitlements, applications, discovery                          |
+| Management API     | `managementsvc/`         | mgr-* API calls: tenants, entitlements (waits for each flow), applications, discovery    |
 | Keycloak           | `keycloaksvc/`           | Keycloak admin: users, roles, capability sets, tokens                                    |
 | Kong               | `kongsvc/`               | Kong route reads + readiness check                                                       |
 | UI                 | `uisvc/`                 | UI Docker container deploy + stripes config/package.json generation                      |
@@ -25,7 +25,6 @@ Module: `github.com/folio-org/eureka-setup/eureka-cli`
 | Tenant             | `tenantsvc/`             | Tenant configuration and parameter management                                            |
 | User               | `usersvc/`               | User CRUD operations                                                                     |
 | Search             | `searchsvc/`             | Elasticsearch reindex operations                                                         |
-| Kafka              | `kafkasvc/`              | Kafka health checks and consumer lag monitoring                                          |
 | AWS                | `awssvc/`                | AWS ECR registry authentication                                                          |
 | HTTP               | `httpclient/`            | `HTTPClientRunner` interface + retry wrapper                                             |
 | Exec               | `execsvc/`               | Shell exec wrapper: `Exec`, `ExecReturnOutput`, `ExecFromDir`                            |

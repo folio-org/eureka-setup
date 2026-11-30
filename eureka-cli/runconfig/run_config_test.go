@@ -32,7 +32,6 @@ func TestNew_Success(t *testing.T) {
 	assert.NotNil(t, config.DockerClient)
 	assert.NotNil(t, config.VaultClient)
 	assert.NotNil(t, config.AWSSvc)
-	assert.NotNil(t, config.KafkaSvc)
 	assert.NotNil(t, config.KeycloakSvc)
 	assert.NotNil(t, config.KongSvc)
 	assert.NotNil(t, config.RegistrySvc)

@@ -46,6 +46,7 @@
   - [Using the UI](#using-the-ui)
     - [Building the UI from a platform fork](#building-the-ui-from-a-platform-fork)
   - [Using Single Tenant UX](#using-single-tenant-ux)
+  - [Using the entitlement feedback loop](#using-the-entitlement-feedback-loop)
   - [Using the environment](#using-the-environment)
   - [Using template environment variables](#using-template-environment-variables)
   - [Using per-sidecar environment variables](#using-per-sidecar-environment-variables)
@@ -535,7 +536,9 @@ eureka-cli -p combined-native upgradeModule -n mod-orders --moduleVersion 13.1.0
 
 ![CLI Upgrade Module](images/cli_upgrade_module_2.png)
 
-In both cases, the application patch version will be incremented, as this does not have any functional reason for the CLI to roll back. Additionally, if the application is associated with multiple tenant entitlements, all of them will be upgraded to the latest version.
+In both cases, the application patch version will be incremented, as this does not have any functional reason for the CLI to roll back. Additionally, if the application is associated with multiple tenant entitlements, all of them will be upgraded to the latest version, one tenant after the other: the command waits for each tenant's entitlement flow to finish (see [Using the entitlement feedback loop](#using-the-entitlement-feedback-loop)).
+
+- If the upgrade fails during Kong discovery registration, the sidecar readiness check or a rejected entitlement request, the new application version is removed again. Once an entitlement request has been accepted, a later failure (a failed flow, or the request of a later tenant) is reported without removing anything, because the entitlement is in effect.
 
 - The upgrade command also has other flags that can be passed in order to skip a certain step in the process.
 
@@ -571,7 +574,9 @@ eureka-cli runLocalModule --modulePath ~/repos/mod-another
 
 - The command supports the same `--skip*` step flags as `upgradeModule` (`--skipModuleArtifact`, `--skipModuleImage`, `--skipModuleDeployment`, `--skipApplication`, `--skipModuleDiscovery`, `--skipTenantEntitlement`) for iterative development, plus `--cleanup` to revert the build artifact after a successful run.
 
-- If a run fails during Kong discovery registration or tenant entitlement, it is rolled back the same way `upgradeModule` rolls back: the just-created `app-local` version is removed (the previous version, if any, is left intact) and the command exits non-zero with the underlying error. The deployed module + sidecar containers are left running (each `runLocalModule` replaces them anyway, undeploying the pair before redeploying), so simply re-run the command once the underlying issue is fixed.
+- If a run fails during Kong discovery registration or with a rejected entitlement request, it is rolled back the same way `upgradeModule` rolls back: the just-created `app-local` version is removed (the previous version, if any, is left intact) and the command exits non-zero with the underlying error. The deployed module + sidecar containers are left running (each `runLocalModule` replaces them anyway, undeploying the pair before redeploying), so simply re-run the command once the underlying issue is fixed.
+
+- Once an entitlement request has been accepted, a later failure (a failed entitlement flow, or the request of a later tenant) is not rolled back, because the entitlement is in effect: the new `app-local` version stays and the command exits non-zero. See [Using the entitlement feedback loop](#using-the-entitlement-feedback-loop) for the recovery.
 
 - To tear everything down, point `undeployApplication` at the local application with `--applicationName` (use the same profile you deployed under, so the container names match). The module + sidecar containers, the `app-local` application, its tenant entitlements and Kong discovery entries are removed, while the base application is left untouched.
 
@@ -948,6 +953,36 @@ The UI is owned by the profile that deploys the platform.
 Single tenant UX is enabled by default for _ecs_, _ecs-single_ and _ecs-migration_ profiles. This functionality allows users in member tenants to automatically log in to their respective tenant spaces from a single user login form configured for the central tenant. Single Tenant UX uses shadow users created in the central tenant and the Keycloak realm to perform authentication with the correct member tenant identity provider.
 
 - To disable this functionality from running automatically during the deployment, set `SINGLE_TENANT_UX` from `true` to `false` for both `mod-users-keycloak` and `mod-consortia-keycloak` backend modules.
+
+## Using the entitlement feedback loop
+
+`deployApplication`, `createTenantEntitlements`, `upgradeModule` and `runLocalModule` wait after each tenant's entitle or upgrade request until _mgr-tenant-entitlements_ reports the entitlement flow as `finished`, and only then continue with the next tenant. With the feedback loop switched on, a flow finishes once _mod-roles-keycloak_, _mod-users-keycloak_ and _mod-scheduler_ have processed and confirmed its capability, system-user and scheduled-job events. A flow that fails ends the command with an error that lists the failed stages, instead of a deployment that reports success with capabilities, system users or scheduled jobs missing.
+
+The standalone profiles (_combined_, _combined-native_, _combined-native-otel_, _ecs_, _ecs-single_, _ecs-migration_ and _import_) switch the feedback loop on with these environment variables:
+
+| Module                                                      | Variable                            | Value    | Purpose                                                                                              |
+|-------------------------------------------------------------|-------------------------------------|----------|------------------------------------------------------------------------------------------------------|
+| _mgr-tenant-entitlements_                                   | `EVENT_PUBLISHER_AWAIT_COMPLETION`  | `"true"` | Keep a flow in progress until its events are confirmed                                               |
+| _mgr-tenant-entitlements_                                   | `ASYNC_CONFIRMATION_TIMEOUT`        | `6m`     | Fail a flow whose events stay unconfirmed for this long                                              |
+| _mgr-tenant-entitlements_                                   | `ASYNC_CONFIRMATION_SWEEP_INTERVAL` | `1m`     | Interval at which unconfirmed flows are checked against the timeout                                  |
+| _mod-roles-keycloak_, _mod-users-keycloak_, _mod-scheduler_ | `EVENT_CONFIRMATION_ENABLED`        | `"true"` | Confirm each processed event to _mgr-tenant-entitlements_                                            |
+| _mod-users-keycloak_                                        | `SYSTEM_USER_RETRY_COUNT`           | `"60"`   | Retry the system user creation until the tenant APIs have run (system-user race, see MGRENTITLE-225) |
+| _mod-users-keycloak_                                        | `SYSTEM_USER_RETRY_DELAY`           | `"1000"` | Delay between these retries in milliseconds                                                          |
+
+- The CLI sets no deadline of its own: a flow whose events are not confirmed fails after `ASYNC_CONFIRMATION_TIMEOUT`. To raise the timeout on a slow machine, change it under `backend-modules.mgr-tenant-entitlements.environment` in the profile's config file in the `.eureka` home directory and redeploy without the `-o` flag, which would overwrite the change. Keep it above `EVENT_CONFIRMATION_WAIT_MAX` (default `5m`): _mgr-tenant-entitlements_ builds that contain MGRENTITLE-223 refuse to start otherwise.
+
+- The feedback loop needs the 4.1.0 releases of the four modules, or `folioci` snapshot builds from _mgr-tenant-entitlements_ 4.1.0-SNAPSHOT.2354, _mod-roles-keycloak_ 4.1.0-SNAPSHOT.2520, _mod-users-keycloak_ 4.1.0-SNAPSHOT.2276 and _mod-scheduler_ 4.1.0-SNAPSHOT.2312. `SYSTEM_USER_RETRY_COUNT` and `SYSTEM_USER_RETRY_DELAY` take effect from _mod-users-keycloak_ 4.1.0-SNAPSHOT.2285.
+
+- After updating the CLI, undeploy an existing deployment and redeploy it with the `-o` flag. Refreshing the profiles alone is not enough, because the running containers keep the environment they were started with. This fresh redeploy deletes the deployment's system data volumes. `--keepVolumes` preserves them, including the existing entitlements, but the redeploy then skips those entitlements, so their flows do not run again with the new settings.
+
+```bash
+eureka-cli undeployApplication
+eureka-cli deployApplication -o
+```
+
+- A profile without the switches still deploys, but without any wait: _mgr-tenant-entitlements_ then reports a flow as finished as soon as its events are published.
+
+- A failed flow is not rolled back: the tenant stays entitled to the application, while the events of the failed stages may not have been processed. The error names up to five failed stages (module id and stage) with their error type and message, and when it shortens the list or an entry, it names the flow endpoint that returns all stages. A stage without an error type may not have been confirmed within `ASYNC_CONFIRMATION_TIMEOUT`. To recover, fix the cause (see the logs of the module named in the stage), then undeploy and redeploy the application. For the same reason `upgradeModule` and `runLocalModule` keep the new application version when a failure follows an accepted entitlement request.
 
 ## Using the environment
 

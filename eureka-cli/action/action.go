@@ -31,8 +31,6 @@ type Action struct {
 	ConfigRegistryURL                  string
 	ConfigPortStart                    int
 	ConfigPortEnd                      int
-	ConfigManagementTopicSharing       bool
-	ConfigTopicSharingTenant           string
 	ConfigApplication                  map[string]any
 	ConfigApplicationName              string
 	ConfigApplicationVersion           string
@@ -47,7 +45,6 @@ type Action struct {
 	ConfigNamespacePlatformLspUI       string
 	ConfigNamespaceBackendModules      string
 	ConfigGlobalEnv                    map[string]string
-	ConfigEnvFolio                     string
 	ConfigSidecarModule                map[string]any
 	ConfigSidecarModuleResources       map[string]any
 	ConfigSidecarModuleNativeBinaryCmd []string
@@ -75,8 +72,6 @@ func New(name string, gatewayURL string, actionParam *Param) *Action {
 		ConfigLspURL:                       viper.GetString(field.LspURL),
 		ConfigFarURL:                       viper.GetString(field.FarURL),
 		ConfigRegistryURL:                  viper.GetString(field.RegistryURL),
-		ConfigManagementTopicSharing:       viper.GetBool(field.BackendModulesManagementTopicSharing),
-		ConfigTopicSharingTenant:           viper.GetString(field.EnvTopicSharingTenant),
 		ConfigApplication:                  viper.GetStringMap(field.Application),
 		ConfigApplicationName:              applicationName,
 		ConfigApplicationVersion:           applicationVersion,
@@ -91,7 +86,6 @@ func New(name string, gatewayURL string, actionParam *Param) *Action {
 		ConfigNamespacePlatformLspUI:       viper.GetString(field.NamespacesPlatformLspUI),
 		ConfigNamespaceBackendModules:      viper.GetString(field.NamespacesBackendModules),
 		ConfigGlobalEnv:                    viper.GetStringMapString(field.Env),
-		ConfigEnvFolio:                     viper.GetString(field.EnvFolio),
 		ConfigSidecarModule:                viper.GetStringMap(field.SidecarModule),
 		ConfigSidecarModuleResources:       viper.GetStringMap(field.SidecarModuleResources),
 		ConfigSidecarModuleNativeBinaryCmd: GetSidecarModuleCmd(),
@@ -243,12 +237,4 @@ func GetStringOrDefault(key string, fallback string) string {
 	}
 
 	return fallback
-}
-
-func (a *Action) GetKafkaTopicConfigTenant(configTenant string) string {
-	if a.ConfigManagementTopicSharing {
-		return a.ConfigTopicSharingTenant
-	}
-
-	return configTenant
 }

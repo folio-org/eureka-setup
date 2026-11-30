@@ -3,6 +3,7 @@ package errors_test
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	apperrors "github.com/folio-org/eureka-setup/eureka-cli/errors"
@@ -415,83 +416,6 @@ func TestCloneFailed(t *testing.T) {
 		assert.Error(t, result)
 		assert.Contains(t, result.Error(), "failed to clone repository platform-complete")
 		assert.True(t, errors.Is(result, baseErr))
-	})
-}
-
-// ==================== Kafka Errors Tests ====================
-
-func TestKafkaNotReady(t *testing.T) {
-	t.Run("TestKafkaNotReady_Success", func(t *testing.T) {
-		// Arrange
-		baseErr := errors.New("connection timeout")
-
-		// Act
-		result := apperrors.KafkaNotReady(baseErr)
-
-		// Assert
-		assert.Error(t, result)
-		assert.Contains(t, result.Error(), "kafka not ready")
-		assert.True(t, errors.Is(result, apperrors.ErrNotReady))
-		assert.True(t, errors.Is(result, baseErr))
-	})
-}
-
-func TestKafkaBrokerAPIFailed(t *testing.T) {
-	t.Run("TestKafkaBrokerAPIFailed_Success", func(t *testing.T) {
-		// Act
-		result := apperrors.KafkaBrokerAPIFailed()
-
-		// Assert
-		assert.Error(t, result)
-		assert.Contains(t, result.Error(), "no output from Kafka broker API")
-		assert.True(t, errors.Is(result, apperrors.ErrNotReady))
-	})
-}
-
-func TestConsumerGroupRebalanceTimeout(t *testing.T) {
-	t.Run("TestConsumerGroupRebalanceTimeout_Success", func(t *testing.T) {
-		// Arrange
-		consumerGroup := "test-group"
-		baseErr := errors.New("max retries exceeded")
-
-		// Act
-		result := apperrors.ConsumerGroupRebalanceTimeout(consumerGroup, baseErr)
-
-		// Assert
-		assert.Error(t, result)
-		assert.Contains(t, result.Error(), "consumer group test-group rebalance exceeded")
-		assert.True(t, errors.Is(result, apperrors.ErrTimeout))
-		assert.True(t, errors.Is(result, baseErr))
-	})
-}
-
-func TestConsumerGroupPollTimeout(t *testing.T) {
-	t.Run("TestConsumerGroupPollTimeout_Success", func(t *testing.T) {
-		// Arrange
-		consumerGroup := "test-group"
-		maxRetries := 10
-
-		// Act
-		result := apperrors.ConsumerGroupPollTimeout(consumerGroup, maxRetries)
-
-		// Assert
-		assert.Error(t, result)
-		assert.Contains(t, result.Error(), "consumer group test-group polling exceeded maximum retries (10)")
-		assert.True(t, errors.Is(result, apperrors.ErrTimeout))
-	})
-}
-
-func TestContainerCommandFailed(t *testing.T) {
-	t.Run("TestContainerCommandFailed_Success", func(t *testing.T) {
-		// Arrange
-		stderr := "permission denied"
-
-		// Act
-		result := apperrors.ContainerCommandFailed(stderr)
-
-		// Assert
-		assert.Error(t, result)
-		assert.Contains(t, result.Error(), "failed to execute container command, stderr: permission denied")
 	})
 }
 
@@ -983,6 +907,219 @@ func TestTenantNotCreated(t *testing.T) {
 		assert.Contains(t, result.Error(), "consortium tenant diku not created")
 		assert.True(t, errors.Is(result, apperrors.ErrDeploymentFailed))
 	})
+}
+
+func TestResponseBodyInvalid(t *testing.T) {
+	t.Run("TestResponseBodyInvalid_WrapsError", func(t *testing.T) {
+		// Arrange
+		baseErr := errors.New("unexpected EOF")
+
+		// Act
+		result := apperrors.ResponseBodyInvalid(baseErr)
+
+		// Assert
+		assert.ErrorIs(t, result, baseErr)
+		assert.True(t, apperrors.IsResponseBodyInvalid(result))
+		assert.True(t, apperrors.IsResponseBodyInvalid(apperrors.Wrap(result, "outer")))
+		assert.Contains(t, result.Error(), "response body cannot be read: unexpected EOF")
+	})
+
+	t.Run("TestResponseBodyInvalid_NilError", func(t *testing.T) {
+		// Act
+		result := apperrors.ResponseBodyInvalid(nil)
+
+		// Assert
+		assert.NoError(t, result)
+		assert.False(t, apperrors.IsResponseBodyInvalid(result))
+	})
+
+	t.Run("TestIsResponseBodyInvalid_OtherError", func(t *testing.T) {
+		// Act & Assert
+		assert.False(t, apperrors.IsResponseBodyInvalid(apperrors.RequestFailed(500, "POST", "http://localhost")))
+	})
+}
+
+// ==================== Entitlement Flow Errors Tests ====================
+
+func TestEntitlementApplied(t *testing.T) {
+	t.Run("TestEntitlementApplied_WrapsError", func(t *testing.T) {
+		// Arrange
+		baseErr := errors.New("flow failed")
+
+		// Act
+		result := apperrors.EntitlementApplied(baseErr)
+
+		// Assert
+		assert.ErrorIs(t, result, baseErr)
+		assert.True(t, apperrors.IsEntitlementApplied(result))
+		assert.True(t, apperrors.IsEntitlementApplied(apperrors.Wrap(result, "outer")))
+		assert.Contains(t, result.Error(), "accepted and stays in effect")
+		assert.Contains(t, result.Error(), "flow failed")
+	})
+
+	t.Run("TestEntitlementApplied_NilError", func(t *testing.T) {
+		// Act
+		result := apperrors.EntitlementApplied(nil)
+
+		// Assert
+		assert.NoError(t, result)
+		assert.False(t, apperrors.IsEntitlementApplied(result))
+	})
+
+	t.Run("TestIsEntitlementApplied_OtherError", func(t *testing.T) {
+		// Act & Assert
+		assert.False(t, apperrors.IsEntitlementApplied(errors.New("request failed")))
+	})
+}
+
+func TestEntitlementFlowFailed(t *testing.T) {
+	const (
+		timeoutHint  = "may not have been confirmed within ASYNC_CONFIRMATION_TIMEOUT"
+		fullListHint = "full stage list: GET /entitlement-flows/flow-1?includeStages=true on mgr-tenant-entitlements"
+	)
+	manyStages := make([]apperrors.FailedFlowStage, 54)
+	for i := range manyStages {
+		manyStages[i] = apperrors.FailedFlowStage{Name: fmt.Sprintf("mod-%02d-1.0.0-CapabilitiesEventPublisher", i+1), Status: "failed"}
+	}
+	tests := []struct {
+		name             string
+		stages           []apperrors.FailedFlowStage
+		wantContains     []string
+		wantNotContains  []string
+		wantTimeoutHint  bool
+		wantFullListHint bool
+	}{
+		{
+			name:   "many stages list the first five",
+			stages: manyStages,
+			wantContains: []string{
+				"failed stages: mod-01-1.0.0-CapabilitiesEventPublisher (failed): no error type or message",
+				"mod-05-1.0.0-CapabilitiesEventPublisher (failed): no error type or message; ... and 49 more",
+			},
+			wantNotContains:  []string{"mod-06-"},
+			wantTimeoutHint:  true,
+			wantFullListHint: true,
+		},
+		{
+			name: "over-long stage entry is capped",
+			stages: []apperrors.FailedFlowStage{
+				{Name: "mod-a-1.0.0-EventConfirmationWaitStage", Status: "failed", ErrorType: "IllegalStateException", ErrorMessage: strings.Repeat("x", 1000)},
+			},
+			wantContains:     []string{"IllegalStateException: " + strings.Repeat("x", 228) + "..."},
+			wantNotContains:  []string{strings.Repeat("x", 229)},
+			wantFullListHint: true,
+		},
+		{
+			name: "stage with error type and message",
+			stages: []apperrors.FailedFlowStage{
+				{Name: "mod-a-1.0.0-CapabilitiesEventPublisher", Status: "failed", ErrorType: "IllegalStateException", ErrorMessage: "boom"},
+			},
+			wantContains: []string{"failed stages: mod-a-1.0.0-CapabilitiesEventPublisher (failed): IllegalStateException: boom"},
+		},
+		{
+			name: "stage with error type only",
+			stages: []apperrors.FailedFlowStage{
+				{Name: "mod-a-1.0.0-CapabilitiesEventPublisher", Status: "failed", ErrorType: "IllegalStateException"},
+			},
+			wantContains: []string{"mod-a-1.0.0-CapabilitiesEventPublisher (failed): IllegalStateException;"},
+		},
+		{
+			name: "stage with message only",
+			stages: []apperrors.FailedFlowStage{
+				{Name: "mod-a-1.0.0-SystemUserEventPublisher", Status: "failed", ErrorMessage: "not confirmed"},
+			},
+			wantContains:    []string{"mod-a-1.0.0-SystemUserEventPublisher (failed): not confirmed (no error type)"},
+			wantTimeoutHint: true,
+		},
+		{
+			name: "stage without error type and message",
+			stages: []apperrors.FailedFlowStage{
+				{Name: "mod-a-1.0.0-ScheduledJobEventPublisher", Status: "failed"},
+			},
+			wantContains:    []string{"mod-a-1.0.0-ScheduledJobEventPublisher (failed): no error type or message"},
+			wantTimeoutHint: true,
+		},
+		{
+			name: "several stages",
+			stages: []apperrors.FailedFlowStage{
+				{Name: "mod-a-1.0.0-CapabilitiesEventPublisher", Status: "failed", ErrorType: "T", ErrorMessage: "m"},
+				{Name: "mod-b-2.0.0-CapabilitiesEventPublisher", Status: "cancellation_failed"},
+			},
+			wantContains: []string{
+				"mod-a-1.0.0-CapabilitiesEventPublisher (failed): T: m; mod-b-2.0.0-CapabilitiesEventPublisher (cancellation_failed): no error type or message",
+			},
+			wantTimeoutHint: true,
+		},
+		{
+			name:         "no failed stage",
+			wantContains: []string{"the flow reports no failed stage"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Act
+			result := apperrors.EntitlementFlowFailed("diku", "flow-1", "failed", tt.stages)
+
+			// Assert
+			assert.ErrorIs(t, result, apperrors.ErrDeploymentFailed)
+			assert.Contains(t, result.Error(), "entitlement flow flow-1 of tenant diku ended with status failed")
+			assert.Contains(t, result.Error(), "to recover, undeploy and redeploy the application")
+			for _, want := range tt.wantContains {
+				assert.Contains(t, result.Error(), want)
+			}
+			for _, unwanted := range tt.wantNotContains {
+				assert.NotContains(t, result.Error(), unwanted)
+			}
+			assert.Equal(t, tt.wantTimeoutHint, strings.Contains(result.Error(), timeoutHint))
+			assert.Equal(t, tt.wantFullListHint, strings.Contains(result.Error(), fullListHint))
+		})
+	}
+}
+
+func TestEntitlementFlowErrors(t *testing.T) {
+	baseErr := errors.New("connection refused")
+	tests := []struct {
+		name         string
+		err          error
+		wantIs       error
+		wantContains []string
+	}{
+		{
+			name:         "flow id missing",
+			err:          apperrors.EntitlementFlowIDMissing("diku"),
+			wantIs:       apperrors.ErrNotFound,
+			wantContains: []string{"flow id", "diku"},
+		},
+		{
+			name:         "poll failed",
+			err:          apperrors.EntitlementFlowPollFailed("flow-1", 3, baseErr),
+			wantIs:       baseErr,
+			wantContains: []string{"flow-1", "failed 3 times in a row"},
+		},
+		{
+			name:         "response invalid",
+			err:          apperrors.EntitlementFlowResponseInvalid("flow-1", baseErr),
+			wantIs:       baseErr,
+			wantContains: []string{"flow-1", "cannot be read"},
+		},
+		{
+			name:         "status unknown",
+			err:          apperrors.EntitlementFlowStatusUnknown("flow-1", "paused"),
+			wantContains: []string{"flow-1", `unknown status "paused"`},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Assert
+			assert.Error(t, tt.err)
+			if tt.wantIs != nil {
+				assert.ErrorIs(t, tt.err, tt.wantIs)
+			}
+			for _, want := range tt.wantContains {
+				assert.Contains(t, tt.err.Error(), want)
+			}
+		})
+	}
 }
 
 // ==================== Search/Reindex Errors Tests ====================
