@@ -39,7 +39,7 @@ jobs:
         uses: ./.github/actions/setup-go
 
       - name: Run golangci-lint
-        uses: golangci/golangci-lint-action@v9.3.0
+        uses: golangci/golangci-lint-action@v10.0.0
         with:
           working-directory: ./eureka-cli
           args: --timeout=5m
